@@ -6,53 +6,101 @@
   <meta name="theme-color" content="#090d18">
   <title>ScrimBook — Competitive scrims</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
+  <div id="intro" aria-hidden="true">
+    <div class="intro-inner">
+      <div class="intro-ring"></div>
+      <div class="intro-name"><span>S</span><span>c</span><span>r</span><span>i</span><span>m</span><span>B</span><span>o</span><span>o</span><span>k</span></div>
+      <div class="intro-tag">PUBG &amp; Free Fire scrims, Tamil Nadu</div>
+      <div class="intro-bar"><i></i></div>
+    </div>
+  </div>
   <header class="top">
     <div class="wrap nav">
-      <div class="brand">SCRIM<b>BOOK</b></div>
-      <nav class="navlinks" id="navlinks">
-        <button type="button" class="active" data-page="home">Explore</button>
-        <button type="button" data-page="mybookings">My bookings</button>
-        <button type="button" data-page="host">Host</button>
-        <button type="button" data-page="admin" id="adminNav" class="hidden">Admin</button>
-      </nav>
+      <div>
+        <div class="brand">It all starts here!</div>
+        <div class="location">ScrimBook, all Tamil Nadu <span>›</span></div>
+      </div>
+      <div class="account-menu-wrap" id="accountMenuWrap">
+        <button
+          type="button"
+          class="profile"
+          id="authBtn"
+          aria-label="Login or register"
+          aria-expanded="false"
+          aria-controls="accountMenu"
+        ><span id="profileInitial">👤</span></button>
+        <div class="account-menu hidden" id="accountMenu" aria-label="Account profile">
+          <div class="account-menu-profile">
+            <div class="account-menu-avatar" id="profileMenuInitial">👤</div>
+            <div class="account-menu-identity">
+              <strong id="profileName">Player</strong>
+              <span id="profileEmail" class="muted small"></span>
+            </div>
+          </div>
+          <span class="account-role" id="profileRole">Player</span>
+          <button type="button" class="account-menu-item" id="profileBookings">My bookings</button>
+          <button type="button" class="account-menu-item" id="profileHost">Host dashboard</button>
+          <button type="button" class="account-menu-item hidden" id="profileAdmin">Admin dashboard</button>
+          <button type="button" class="account-menu-item hidden" id="profileOwner">Owner dashboard</button>
+          <button type="button" class="account-menu-item logout" id="profileLogout">Log out</button>
+        </div>
+      </div>
       <div class="nav-actions">
         <span id="userLabel" class="muted small"></span>
-        <button type="button" class="secondary" id="authBtn">Login</button>
         <button type="button" class="primary" id="hostCta">Host a scrim</button>
         <button type="button" class="secondary mobilemenu" id="menuBtn" aria-label="Open menu">☰</button>
       </div>
     </div>
   </header>
 
+  <nav class="navlinks bottomnav" id="navlinks" aria-label="Primary navigation">
+    <button type="button" class="active" data-page="home"><i>🏠</i><span>Home</span></button>
+    <button type="button" data-page="host"><i>🎯</i><span>Host</span></button>
+    <button type="button" data-page="mybookings"><i>🎟️</i><span>Bookings</span></button>
+    <button type="button" data-page="admin" id="adminNav" class="hidden"><i>🔐</i><span>Admin</span></button>
+    <button type="button" data-page="owner" id="ownerNav" class="hidden"><i>👑</i><span>Owner</span></button>
+  </nav>
+
   <main id="homePage">
     <div class="wrap">
+      <button type="button" class="host-banner" id="heroHost">Host your own tournament and reach players across Tamil Nadu <span>›</span></button>
       <section class="hero">
-        <div>
-          <div class="eyebrow">Your lobby. Your rules. Your win.</div>
-          <h1>FIND YOUR NEXT<br><span>GG MOMENT.</span></h1>
-          <p>Discover competitive PUBG Mobile and Free Fire rooms, book your squad's spot, and get ready to drop in. Built for players and tournament hosts.</p>
-          <div class="actions">
-            <button type="button" class="primary" id="exploreBtn">Explore scrims ↘</button>
-            <button type="button" class="secondary" id="heroHost">Create a tournament</button>
-          </div>
-          <div class="statrow">
-            <div class="stat"><strong id="statTournaments">—</strong><small>Live scrims</small></div>
-            <div class="stat"><strong>2</strong><small>Games supported</small></div>
-            <div class="stat"><strong>24/7</strong><small>Community</small></div>
-          </div>
+        <div class="hero-orbit" aria-hidden="true"></div>
+        <div class="hero-copy">
+          <div class="eyebrow">LIVE SCRIM NETWORK</div>
+          <h1>PUBG and Free Fire matches are on now</h1>
+          <p>Pick a slot, register your team and check My Bookings for room details when they are available.</p>
+          <button type="button" class="primary hero-action" id="exploreBtn">Book now</button>
         </div>
-        <div class="heroart">
-          <span class="artbadge">SEASON LIVE · 2026</span>
-          <div class="arttitle">SQUAD UP.<br>DROP IN.</div>
-          <div class="artsub">Find the lobby. Own the battlefield.</div>
-          <div class="artgames">
-            <span class="artbadge">PUBG MOBILE</span>
-            <span class="artbadge">FREE FIRE</span>
-          </div>
+      </section>
+
+      <section class="promo">
+        <div>
+          <b>List your tournament for free</b>
+          <span>Channels and clans can host here</span>
+        </div>
+        <button type="button" class="primary" data-page="host">Host now</button>
+      </section>
+
+      <section class="game-section">
+        <h2>Choose your game</h2>
+        <div class="game-grid">
+          <button type="button" class="game-tile pubg" data-filter="PUBG Mobile">
+            <span class="game-ring"></span>
+            <span class="game-name">PUBG Mobile</span>
+            <span class="game-count" id="pubgCount">Live tournaments</span>
+            <span class="game-open">Open slots ›</span>
+          </button>
+          <button type="button" class="game-tile freefire" data-filter="Free Fire">
+            <span class="game-ring"></span>
+            <span class="game-name">Free Fire</span>
+            <span class="game-count" id="ffCount">Live tournaments</span>
+            <span class="game-open">Open slots ›</span>
+          </button>
         </div>
       </section>
 
@@ -99,10 +147,6 @@
     </div>
   </div>
 
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js"></script>
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>

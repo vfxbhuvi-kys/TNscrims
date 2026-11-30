@@ -1,30 +1,21 @@
-export type UserRole = 'player' | 'host' | 'admin';
+export type UserRole = 'player' | 'host' | 'admin' | 'owner';
 export type GameName = 'PUBG Mobile' | 'Free Fire';
 export type TournamentStatus = 'open' | 'full' | 'closed' | 'cancelled';
-export type PageName = 'home' | 'mybookings' | 'host' | 'admin';
+export type PageName = 'home' | 'mybookings' | 'host' | 'admin' | 'owner';
 export type GameFilter = 'All' | GameName;
-
-export interface FirebaseConfig {
-  apiKey: string;
-  authDomain: string;
-  projectId: string;
-  storageBucket: string;
-  messagingSenderId: string;
-  appId: string;
-}
 
 export interface UserProfile {
   uid: string;
   email: string;
   displayName: string;
   role: UserRole;
-  hostName?: string;
+  hostName: string;
 }
 
 export interface Tournament {
   id: string;
   title: string;
-  game: GameName | string;
+  game: GameName;
   mode: string;
   map: string;
   entryFee: number;
@@ -33,18 +24,15 @@ export interface Tournament {
   bookedTeams: number;
   playersPerTeam: number;
   startAt: string;
-  rules?: string;
-  hostId?: string;
+  rules: string;
+  hostId: string;
   hostName: string;
   status: TournamentStatus;
-}
-
-export interface FirestoreTimestamp {
-  toMillis?: () => number;
-  toDate?: () => Date;
+  createdAt: string;
 }
 
 export interface Booking {
+  id: string;
   tournamentId: string;
   tournamentTitle: string;
   hostId: string;
@@ -52,80 +40,196 @@ export interface Booking {
   playerEmail: string;
   teamName: string;
   gameId: string;
-  status: string;
+  status: 'confirmed';
+  paymentStatus: 'unpaid' | 'paid';
   entryFee: number;
-  createdAt?: FirestoreTimestamp | string;
+  createdAt: string;
 }
 
 export interface HostApplication {
+  id: string;
   uid: string;
   email: string;
   hostName: string;
   phone: string;
   about: string;
   status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+  reviewedAt: string | null;
 }
 
-// Minimal typed interfaces for the Firebase v10 compat CDN SDK loaded on window
-export interface FirebaseUser {
-  uid: string;
-  email: string | null;
-  displayName: string | null;
-  updateProfile(profile: { displayName?: string | null }): Promise<void>;
-  getIdToken(forceRefresh?: boolean): Promise<string>;
-  getIdTokenResult(): Promise<{ claims: Record<string, unknown> }>;
-}
+type NoWrite = { [key: string]: never };
 
-export interface FirebaseDocSnapshot<T = Record<string, unknown>> {
+type ProfileRow = {
   id: string;
-  exists: boolean;
-  data(): T;
-}
+  email: string;
+  display_name: string;
+  role: UserRole;
+  host_name: string | null;
+  created_at: string;
+  updated_at: string;
+};
 
-export interface FirebaseQuerySnapshot<T = Record<string, unknown>> {
-  empty: boolean;
-  size: number;
-  docs: Array<FirebaseDocSnapshot<T>>;
-}
+type HostApplicationRow = {
+  id: string;
+  user_id: string;
+  email: string;
+  host_name: string;
+  phone: string;
+  about: string;
+  status: 'pending' | 'approved' | 'rejected';
+  created_at: string;
+  reviewed_at: string | null;
+};
 
-export interface FirebaseQuery<T = Record<string, unknown>> {
-  where(field: string, op: string, value: unknown): FirebaseQuery<T>;
-  orderBy(field: string, dir?: 'asc' | 'desc'): FirebaseQuery<T>;
-  limit(n: number): FirebaseQuery<T>;
-  get(): Promise<FirebaseQuerySnapshot<T>>;
-}
+type TournamentRow = {
+  id: string;
+  title: string;
+  game: GameName;
+  mode: string;
+  map: string;
+  entry_fee: number;
+  prize_pool: number;
+  max_teams: number;
+  booked_teams: number;
+  players_per_team: number;
+  start_at: string;
+  rules: string;
+  host_id: string;
+  host_name: string;
+  status: TournamentStatus;
+  created_at: string;
+};
 
-export interface FirebaseCollectionRef<T = Record<string, unknown>> extends FirebaseQuery<T> {
-  doc(id: string): { get(): Promise<FirebaseDocSnapshot<T>> };
-}
+type BookingRow = {
+  id: string;
+  tournament_id: string;
+  tournament_title: string;
+  host_id: string;
+  player_id: string;
+  player_email: string;
+  team_name: string;
+  game_id: string;
+  status: 'confirmed';
+  payment_status: 'unpaid' | 'paid';
+  entry_fee: number;
+  created_at: string;
+};
 
-export interface FirebaseAuth {
-  onAuthStateChanged(cb: (user: FirebaseUser | null) => void): void;
-  createUserWithEmailAndPassword(email: string, password: string): Promise<{ user: FirebaseUser }>;
-  signInWithEmailAndPassword(email: string, password: string): Promise<{ user: FirebaseUser }>;
-  signOut(): Promise<void>;
-}
+type TournamentOperationsRow = {
+  tournament_id: string;
+  payment_url: string;
+  payment_instructions: string;
+  payment_qr_path: string;
+  updated_by: string | null;
+  updated_at: string;
+};
 
-export interface FirebaseFirestore {
-  collection<T = Record<string, unknown>>(path: string): FirebaseCollectionRef<T>;
-}
+type TournamentRoomDetailsRow = {
+  tournament_id: string;
+  room_id: string;
+  room_password: string;
+  updated_by: string | null;
+  updated_at: string;
+};
 
-export interface FirebaseFunctions {
-  httpsCallable<TReq = unknown, TRes = unknown>(
-    name: string
-  ): (data?: TReq) => Promise<{ data: TRes }>;
-}
-
-export interface FirebaseCompatNamespace {
-  initializeApp(config: FirebaseConfig): void;
-  auth(): FirebaseAuth;
-  firestore(): FirebaseFirestore;
-  app(): { functions(region: string): FirebaseFunctions };
-}
-
-declare global {
-  interface Window {
-    SCRIMBOOK_FIREBASE_CONFIG?: FirebaseConfig;
-    firebase?: FirebaseCompatNamespace;
-  }
+export interface Database {
+  public: {
+    Tables: {
+      profiles: {
+        Row: ProfileRow;
+        Insert: NoWrite;
+        Update: { display_name?: string; updated_at?: string };
+        Relationships: [];
+      };
+      host_applications: {
+        Row: HostApplicationRow;
+        Insert: Omit<HostApplicationRow, 'id' | 'created_at' | 'reviewed_at'> & {
+          id?: string;
+          created_at?: string;
+          reviewed_at?: string | null;
+        };
+        Update: never;
+        Relationships: [];
+      };
+      tournaments: {
+        Row: TournamentRow;
+        Insert: NoWrite;
+        Update: NoWrite;
+        Relationships: [];
+      };
+      bookings: {
+        Row: BookingRow;
+        Insert: NoWrite;
+        Update: NoWrite;
+        Relationships: [];
+      };
+      tournament_operations: {
+        Row: TournamentOperationsRow;
+        Insert: NoWrite;
+        Update: NoWrite;
+        Relationships: [];
+      };
+      tournament_room_details: {
+        Row: TournamentRoomDetailsRow;
+        Insert: NoWrite;
+        Update: NoWrite;
+        Relationships: [];
+      };
+    };
+    Views: { [_ in never]: never };
+    Functions: {
+      create_booking: {
+        Args: { p_tournament_id: string; p_team_name: string; p_game_id: string };
+        Returns: string;
+      };
+      create_tournament: {
+        Args: {
+          p_title: string;
+          p_game: GameName;
+          p_mode: string;
+          p_map: string;
+          p_entry_fee: number;
+          p_prize_pool: number;
+          p_max_teams: number;
+          p_players_per_team: number;
+          p_start_at: string;
+          p_rules: string;
+        };
+        Returns: string;
+      };
+      review_host_application: {
+        Args: { p_application_id: string; p_status: 'approved' | 'rejected' };
+        Returns: undefined;
+      };
+      set_admin_access: {
+        Args: { p_target_user_id: string; p_enabled: boolean };
+        Returns: undefined;
+      };
+      set_tournament_operations: {
+        Args: {
+          p_tournament_id: string;
+          p_payment_instructions: string;
+          p_payment_qr_path: string;
+          p_room_id: string;
+          p_room_password: string;
+        };
+        Returns: undefined;
+      };
+      set_booking_payment_status: {
+        Args: { p_booking_id: string; p_payment_status: 'paid' | 'unpaid' };
+        Returns: undefined;
+      };
+      set_tournament_status: {
+        Args: { p_tournament_id: string; p_status: 'open' | 'closed' | 'cancelled' };
+        Returns: undefined;
+      };
+    };
+    Enums: {
+      user_role: UserRole;
+      tournament_status: TournamentStatus;
+      host_application_status: 'pending' | 'approved' | 'rejected';
+    };
+    CompositeTypes: { [_ in never]: never };
+  };
 }

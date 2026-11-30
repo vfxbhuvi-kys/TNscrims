@@ -1,86 +1,67 @@
-# ScrimBook — Firebase full-stack starter
+# TNscrims
 
-A responsive esports scrim booking site for PUBG Mobile and Free Fire. The project includes a browser frontend, Firebase Authentication, Firestore data model, callable Cloud Functions, Firestore security rules, and Firebase Hosting configuration.
+A responsive esports scrim booking site for PUBG Mobile and Free Fire. The website uses Supabase Authentication, Postgres, and a private Supabase Storage bucket; database and file access are protected with Row Level Security and narrowly scoped RPC functions.
 
-## Included functionality
+## Features
 
-- Responsive tournament discovery with game filters.
-- Email/password player registration and login.
-- Player booking flow and booking history.
-- Host application and administrator approval.
+- Email/password registration and login with persistent Supabase sessions.
+- Supabase sessions persist across page reloads, with a top-right profile menu for account details, bookings, host dashboard, and sign out.
+- Tournament discovery, booking, and account booking history.
+- Host applications and owner review.
 - Approved hosts can publish tournaments.
-- Admin can review host applications and close tournaments.
-- Server-side booking transaction prevents overbooking and duplicate player bookings.
-- Firestore client writes are denied; sensitive changes go through callable Cloud Functions.
+- Admins upload payment QR images for paid scrims; confirmed players can see them in My Bookings. Free scrims hide payment details, and room codes appear there 10 minutes before start for free bookings or after admin payment confirmation for paid bookings.
+- Tournament rules are shown before booking, and players must acknowledge them when rules are present.
+- Owners have a separate dashboard to create admin accounts and grant or remove admin access.
+- Booking RPC serializes reservations and prevents duplicate bookings and overbooking.
 
-## Important before deployment
+No payment gateway is connected. Payment status is updated manually by admins; bookings do not collect or verify money.
 
-The project is configured for Firebase project `tnscrims-9950c`; the `ScrimBook` Web App has been registered and its public Web App config is included. This is not yet a live Firebase deployment. No payment gateway is connected; booking currently records a confirmed reservation but does not collect money. Do not advertise paid entry until a real payment provider and server-side payment verification are integrated.
+## Supabase setup
 
-## 1. Firebase setup
+The browser client is configured at build time with `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Use a separate nonproduction Supabase project for local and staging builds, and the production project only for production builds. Publishable keys are intended for browser use; never put a `service_role` key in the website or commit one to source control.
 
-1. In Firebase Console, enable **Authentication → Sign-in method → Email/Password**.
-2. The project has a default Cloud Firestore database. Deploy the repository's Firestore rules and indexes with the project configuration below.
-3. Install Node.js 20+ and Firebase CLI: `npm install -g firebase-tools`.
-4. In PowerShell, from this folder, install dependencies and select the existing Firebase project:
+1. In the Supabase Dashboard, open **Authentication → Providers → Email** and disable **Confirm email** to let new users sign in immediately after registration. This means email addresses are not verified; keep admin and owner roles assigned only through the secure role-management flow.
+2. Open **SQL Editor** and run the SQL files in `supabase/migrations` in filename order. This creates the tables, signup profile trigger, RLS policies, and secure database functions.
+3. Register the account that should own the site, then promote that account from the SQL Editor. Replace the email with the exact owner email:
 
-```powershell
-npm install
-npm --prefix functions install
-Copy-Item .firebaserc.example .firebaserc
-firebase login
-firebase use tnscrims-9950c
-```
+   ```sql
+   update public.profiles
+   set role = 'owner', updated_at = now()
+   where email = 'owner@example.com';
+   ```
 
-The example Firebase CLI configuration already targets `tnscrims-9950c`. The web app config is in `src/firebase-config.ts`; `npm run build` compiles it to `public/js/firebase-config.js`.
+4. Deploy the `create-admin` Supabase Edge Function. Configure its server-side environment with `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` using Supabase Function Secrets; never put the service-role key in the frontend or source control. The function verifies the signed-in owner's role before creating an admin account.
 
-Create `functions/.env` (this file is ignored by Git) with the administrator allow-list:
+   ```powershell
+   supabase functions deploy create-admin
+   ```
 
-```env
-ADMIN_EMAILS=admin@example.com
-```
+5. Install and build the frontend for the intended environment:
 
-Use comma-separated email addresses if you need more than one administrator. Firebase loads this environment file for Functions during deployment/emulation. The `syncMyRole` callable checks this allow-list; it will not grant admin to arbitrary users.
+   ```powershell
+   npm install
+   $env:SUPABASE_URL = 'https://<project-ref>.supabase.co'
+   $env:SUPABASE_PUBLISHABLE_KEY = '<publishable-key>'
+   npm run build
+   ```
 
-## 2. Deploy
+6. Publish the contents of `public/` to your static web host. The build creates `public/js/app.js`; apply the Supabase migrations and deploy the `create-admin` Edge Function before publishing a frontend that depends on those changes. Serve the site over HTTP(S), not `file://`.
 
-```powershell
-npm run deploy
-```
+Users must register in Supabase. Existing Firebase accounts, passwords, and bookings are not imported or linked; bookings are tied to their Supabase user IDs.
 
-This builds the frontend and Cloud Functions, then deploys Firestore rules, Cloud Functions, and Hosting. Cloud Functions deployment may require the Blaze billing plan and enabled billing. Follow Firebase's prompts and review costs before enabling billing.
+## Database
 
-## 3. First administrator
+- `profiles` — account display name and role, created by an Auth trigger.
+- `host_applications` — player host applications and review status.
+- `tournaments` — tournament details, status, and capacity.
+- `bookings` — confirmed reservations.
+- `tournament_operations` — private payment instructions and QR image paths, readable by staff and bookers of paid tournaments.
+- `tournament_room_details` — room IDs and passwords, readable by staff and eligible bookers only from 10 minutes before a scrim starts.
 
-1. Register in the website using an email included in the server-side `ADMIN_EMAILS` allow-list.
-2. While signed in as that account, open the browser developer console on your deployed site and run: `firebase.functions("asia-south1").httpsCallable("syncMyRole")().then(console.log).catch(console.error)` (the Firebase compat SDK is exposed as `firebase`). The callable verifies the authenticated email against the server-side allow-list.
-3. Sign out and sign in again so the refreshed ID token contains the admin role.
+Public users can read open/full tournaments. Authenticated users can read their own profile and bookings. Owner-created admin accounts, role changes, host approvals, tournament creation/status, payment status, private payment QR uploads, and room credentials are protected by database functions, the owner-verified Edge Function, and RLS. Paid room credentials appear in My Bookings after an admin confirms payment; free bookings receive them at the same 10-minute release time.
 
-Do not put admin credentials or service-account keys in browser code or commit them to source control.
+## Current limitations
 
-## 4. Local preview
-
-You can open `index.html` directly to view the layout, but Firebase features require the web config and deployed backend. For local hosting, use:
-
-```powershell
-firebase emulators:start
-```
-
-Configure the Firebase Emulator Suite if you want a fully isolated local development environment.
-
-## Collections
-
-- `users/{uid}` — player/host/admin profile and role.
-- `hostApplications/{uid}` — host applications and review status.
-- `tournaments/{tournamentId}` — tournament metadata and capacity.
-- `bookings/{bookingId}` — confirmed booking records.
-
-## Current limitations / production checklist
-
-- **Payments:** no payment provider integration; entry fees are display/record fields only. Add Razorpay/Stripe (or a locally supported provider), verify payment signatures on the server, and only then confirm paid bookings.
-- **Admin bootstrap:** deploy with a server-side `ADMIN_EMAILS` environment variable and invoke `syncMyRole` for the allow-listed account. Keep the allow-list restricted.
-- **Email/phone verification:** configure Firebase email verification and abuse protections before public launch.
-- **Room credentials/results:** not included in this first complete build; add a host-only room publication workflow and booking-owner-only room read endpoint before using it for live matches.
-- **Testing:** test auth, role transitions, booking concurrency, Firestore indexes, and rules in the Firebase Emulator Suite before accepting real users or payments.
-
-Never expose room passwords, private player data, admin credentials, or payment secrets in public documents.
+- Payments are not processed or verified automatically. Admins must verify payment externally before marking bookings paid.
+- Configure rate limits and abuse protection in Supabase before public launch.
+- Test account roles, RLS, and concurrent booking behavior before accepting real users or payments.

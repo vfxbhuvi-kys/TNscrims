@@ -2,15 +2,15 @@
   "name": "scrimbook",
   "private": true,
   "scripts": {
-    "build": "tsc -p tsconfig.json && npm --prefix functions run build",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p functions/tsconfig.json --noEmit",
-    "serve": "npm run build && firebase emulators:start",
-    "deploy": "npm run build && firebase deploy",
-    "deploy:hosting": "tsc -p tsconfig.json && firebase deploy --only hosting",
-    "deploy:backend": "npm --prefix functions run build && firebase deploy --only functions,firestore"
+    "build": "npm run typecheck && node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
-    "firebase-tools": "^13.29.2",
+    "esbuild": "^0.25.0",
+    "supabase": "3.4.0",
     "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.57.0"
   }
 }

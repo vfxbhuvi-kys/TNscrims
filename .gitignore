@@ -1,7 +1,3 @@
 node_modules/
-functions/node_modules/
-.firebase/
-.firebaserc
 .env*
-functions/.env
-functions/.env.*
+supabase/.temp/
