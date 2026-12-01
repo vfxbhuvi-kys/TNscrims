@@ -20,6 +20,15 @@ export function esc(value: unknown = ''): string {
 }
 
 export function note(message: string, type: '' | 'error' | 'ok' = ''): string {
+  if (type === 'error') {
+    return `<div class="notice error" role="alert">
+      <span class="notice-error-icon" aria-hidden="true">!</span>
+      <div class="notice-error-copy">
+        <strong class="notice-error-title">We couldn't complete that</strong>
+        <p class="notice-error-message">${esc(message)}</p>
+      </div>
+    </div>`;
+  }
   return `<div class="notice ${esc(type)}">${esc(message)}</div>`;
 }
 

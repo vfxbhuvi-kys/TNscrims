@@ -754,8 +754,43 @@ textarea {
 }
 
 .notice.error {
-  background: #fde8ec;
-  color: #b91c1c;
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: flex-start;
+  gap: 12px;
+  border: 1px solid #f0c5bf;
+  background: #fff5f2;
+  color: #71342d;
+}
+
+.notice-error-icon {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #c86a5a;
+  border-radius: 50%;
+  color: #a63d30;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.notice-error-copy {
+  min-width: 0;
+}
+
+.notice-error-title {
+  display: block;
+  color: #71342d;
+  font-family: "Chakra Petch", "DM Sans", sans-serif;
+  font-size: 15px;
+}
+
+.notice-error-message {
+  margin: 4px 0 0;
+  color: #71342d;
+  overflow-wrap: anywhere;
 }
 
 .notice.ok {

@@ -3,10 +3,12 @@
   "private": true,
   "scripts": {
     "build": "npm run typecheck && node scripts/build.mjs",
+    "postinstall": "patch-package",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
+    "patch-package": "8.0.1",
     "supabase": "3.4.0",
     "typescript": "^5.7.2"
   },

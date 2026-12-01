@@ -66,7 +66,8 @@ function isSupabaseSchemaError(err: unknown): boolean {
 
 function appErrorMessage(err: unknown): string {
   if (isSupabaseSchemaError(err)) {
-    return 'ScrimBook database setup is incomplete. Run the migrations in supabase/migrations in order, then refresh this page.';
+    const code = getSupabaseErrorCode(err);
+    return `Supabase reported a schema error${code ? ` (${code})` : ''}. Refresh this page; if it continues, confirm the latest migrations were applied to this project. Details: ${getErrorMessage(err)}`;
   }
   return getErrorMessage(err);
 }
@@ -382,7 +383,7 @@ function renderTournaments(): void {
   if (!grid) return;
 
   if (tournamentLoadError) {
-    grid.innerHTML = `<div class="empty">${esc(tournamentLoadError)}</div>`;
+    grid.innerHTML = note(tournamentLoadError, 'error');
     return;
   }
 
