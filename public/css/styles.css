@@ -83,9 +83,15 @@ h3,
 }
 
 .brand {
-  font-size: 30px;
-  line-height: 1;
-  font-weight: 700;
+  line-height: 0;
+}
+
+.brand img {
+  display: block;
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 8px;
 }
 
 .location {
@@ -1030,7 +1036,13 @@ textarea {
   }
 
   .brand {
-    font-size: 25px;
+    width: 58px;
+    height: 58px;
+  }
+
+  .brand img {
+    width: 58px;
+    height: 58px;
   }
 
   .grid,
