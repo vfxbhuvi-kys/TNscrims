@@ -11,19 +11,10 @@
   <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
-  <div id="intro" aria-hidden="true">
+  <div id="intro" role="dialog" aria-modal="true" aria-label="Welcome to TN Scrims">
     <div class="intro-inner">
-      <div class="intro-emblem">
-        <div class="intro-logo-shell">
-          <img class="intro-logo" src="./images/scrims-logo.jpeg" alt="">
-        </div>
-      </div>
-      <div class="intro-copy">
-        <div class="intro-tag">TN SCRIMS</div>
-        <div class="intro-caption">Loading the arena<span class="intro-dots"><i>.</i><i>.</i><i>.</i></span></div>
-      </div>
-      <div class="intro-progress"><i></i></div>
-      <div class="intro-status">PREPARING YOUR NEXT SCRIM</div>
+      <img class="intro-logo" src="./images/scrims-logo-mark.webp" alt="TN Scrims">
+      <button class="intro-start" id="introStart" type="button">GET STARTED</button>
     </div>
   </div>
   <header class="top">
@@ -100,15 +91,28 @@
           <button type="button" class="game-tile pubg" data-filter="PUBG Mobile">
             <span class="game-ring"></span>
             <span class="game-name">PUBG Mobile</span>
-            <span class="game-count" id="pubgCount">Live tournaments</span>
+            <span class="game-count" id="pubgCount">Upcoming events</span>
             <span class="game-open">Open slots ›</span>
           </button>
           <button type="button" class="game-tile freefire" data-filter="Free Fire">
             <span class="game-ring"></span>
             <span class="game-name">Free Fire</span>
-            <span class="game-count" id="ffCount">Live tournaments</span>
+            <span class="game-count" id="ffCount">Upcoming events</span>
             <span class="game-open">Open slots ›</span>
           </button>
+        </div>
+      </section>
+
+      <section class="section" id="hosts">
+        <div class="sectionhead">
+          <div>
+            <div class="eyebrow">Community organizers</div>
+            <h2>UPCOMING HOSTS</h2>
+            <div class="muted small">Choose a host to learn about their events and schedule.</div>
+          </div>
+        </div>
+        <div class="grid host-grid" id="hostGrid">
+          <div class="empty">Hosts with upcoming events will appear here.</div>
         </div>
       </section>
 
@@ -116,13 +120,20 @@
         <div class="sectionhead">
           <div>
             <div class="eyebrow">Choose your battlefield</div>
-            <h2>UPCOMING SCRIMS</h2>
-            <div class="muted small">Find a room that fits your squad.</div>
+            <h2>UPCOMING EVENTS</h2>
+            <div class="muted small">Pick a scrim or tournament, then choose an available slot.</div>
           </div>
-          <div class="filters">
-            <button type="button" class="chip active" data-filter="All">All games</button>
-            <button type="button" class="chip" data-filter="PUBG Mobile">PUBG Mobile</button>
-            <button type="button" class="chip" data-filter="Free Fire">Free Fire</button>
+          <div class="event-filter-groups">
+            <div class="filters" aria-label="Filter by event type">
+              <button type="button" class="chip active" data-event-filter="all">All events</button>
+              <button type="button" class="chip" data-event-filter="scrim">Scrims</button>
+              <button type="button" class="chip" data-event-filter="tournament">Tournaments</button>
+            </div>
+            <div class="filters" aria-label="Filter by game">
+              <button type="button" class="chip active" data-filter="All">All games</button>
+              <button type="button" class="chip" data-filter="PUBG Mobile">PUBG Mobile</button>
+              <button type="button" class="chip" data-filter="Free Fire">Free Fire</button>
+            </div>
           </div>
         </div>
         <div class="grid" id="tournamentGrid">

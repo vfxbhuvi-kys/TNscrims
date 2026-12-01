@@ -1,14 +1,15 @@
 # TNscrims
 
-A responsive esports scrim booking site for PUBG Mobile and Free Fire. The website uses Supabase Authentication, Postgres, and a private Supabase Storage bucket; database and file access are protected with Row Level Security and narrowly scoped RPC functions.
+A responsive esports scrim and tournament booking site for PUBG Mobile and Free Fire. The website uses Supabase Authentication, Postgres, and private and public Supabase Storage buckets; database and file access are protected with Row Level Security and narrowly scoped RPC functions.
 
 ## Features
 
 - Email/password registration and login with persistent Supabase sessions.
 - Supabase sessions persist across page reloads, with a top-right profile menu for account details, bookings, host dashboard, and sign out.
-- Tournament discovery, booking, and account booking history.
+- Host and event discovery, numbered slot booking, and account booking history.
 - Host applications and owner review.
-- Approved hosts can publish tournaments.
+- Approved hosts can publish scrims and tournaments, set each event's slot capacity, and add a public host logo and organization description.
+- Tournament listings include the main, invited-slots, and rules posters. Booked public slots show the booker's display name and team name, never their email address.
 - Admins upload payment QR images for paid scrims; confirmed players can see them in My Bookings. Free scrims hide payment details, and room codes appear there 10 minutes before start for free bookings or after admin payment confirmation for paid bookings.
 - Tournament rules are shown before booking, and players must acknowledge them when rules are present.
 - Owners have a separate dashboard to create admin accounts and grant or remove admin access.
@@ -52,14 +53,15 @@ Users must register in Supabase. Existing Firebase accounts, passwords, and book
 
 ## Database
 
-- `profiles` — account display name and role, created by an Auth trigger.
+- `profiles` — account display name, role, and host branding, created by an Auth trigger.
 - `host_applications` — player host applications and review status.
-- `tournaments` — tournament details, status, and capacity.
-- `bookings` — confirmed reservations.
+- `tournaments` — scrim/tournament details, host branding snapshots, poster paths, status, and capacity.
+- `bookings` — confirmed reservations with numbered slots and private player details.
 - `tournament_operations` — private payment instructions and QR image paths, readable by staff and bookers of paid tournaments.
 - `tournament_room_details` — room IDs and passwords, readable by staff and eligible bookers only from 10 minutes before a scrim starts.
+- `event-media` Storage bucket — public event and host images; only approved hosts may upload within their own media folder, with image type and size limits.
 
-Public users can read open/full tournaments. Authenticated users can read their own profile and bookings. Owner-created admin accounts, role changes, host approvals, tournament creation/status, payment status, private payment QR uploads, and room credentials are protected by database functions, the owner-verified Edge Function, and RLS. Paid room credentials appear in My Bookings after an admin confirms payment; free bookings receive them at the same 10-minute release time.
+Public users can read open/full event listings and a safe slot-availability view; the view exposes only slot number, public display name, and team name. Authenticated users can read their own profile and bookings. Owner-created admin accounts, role changes, host approvals, event creation, host profile changes, race-safe slot booking, payment status, private payment QR uploads, and room credentials are protected by database functions, the owner-verified Edge Function, and RLS. Paid room credentials appear in My Bookings after an admin confirms payment; free bookings receive them at the same 10-minute release time.
 
 ## Current limitations
 

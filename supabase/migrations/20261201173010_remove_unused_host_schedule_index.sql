@@ -1,0 +1,1 @@
+drop index if exists public.tournaments_public_host_schedule;

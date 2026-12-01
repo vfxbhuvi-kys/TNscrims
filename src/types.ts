@@ -1,5 +1,6 @@
 export type UserRole = 'player' | 'host' | 'admin' | 'owner';
 export type GameName = 'PUBG Mobile' | 'Free Fire';
+export type EventType = 'scrim' | 'tournament';
 export type TournamentStatus = 'open' | 'full' | 'closed' | 'cancelled';
 export type PageName = 'home' | 'mybookings' | 'host' | 'admin' | 'owner';
 export type GameFilter = 'All' | GameName;
@@ -10,11 +11,14 @@ export interface UserProfile {
   displayName: string;
   role: UserRole;
   hostName: string;
+  hostLogoPath: string;
+  hostAbout: string;
 }
 
 export interface Tournament {
   id: string;
   title: string;
+  eventType: EventType;
   game: GameName;
   mode: string;
   map: string;
@@ -27,6 +31,11 @@ export interface Tournament {
   rules: string;
   hostId: string;
   hostName: string;
+  hostLogoPath: string;
+  hostAbout: string;
+  eventPosterPath: string;
+  invitedSlotsPosterPath: string;
+  rulesPosterPath: string;
   status: TournamentStatus;
   createdAt: string;
 }
@@ -43,7 +52,15 @@ export interface Booking {
   status: 'confirmed';
   paymentStatus: 'unpaid' | 'paid';
   entryFee: number;
+  slotNumber: number;
   createdAt: string;
+}
+
+export interface EventSlot {
+  slot_number: number;
+  is_booked: boolean;
+  booker_name: string | null;
+  team_name: string | null;
 }
 
 export interface HostApplication {
@@ -66,6 +83,8 @@ type ProfileRow = {
   display_name: string;
   role: UserRole;
   host_name: string | null;
+  host_logo_path: string;
+  host_about: string;
   created_at: string;
   updated_at: string;
 };
@@ -85,6 +104,7 @@ type HostApplicationRow = {
 type TournamentRow = {
   id: string;
   title: string;
+  event_type: EventType;
   game: GameName;
   mode: string;
   map: string;
@@ -97,6 +117,11 @@ type TournamentRow = {
   rules: string;
   host_id: string;
   host_name: string;
+  host_logo_path: string;
+  host_about: string;
+  event_poster_path: string;
+  invited_slots_poster_path: string;
+  rules_poster_path: string;
   status: TournamentStatus;
   created_at: string;
 };
@@ -113,6 +138,8 @@ type BookingRow = {
   status: 'confirmed';
   payment_status: 'unpaid' | 'paid';
   entry_fee: number;
+  slot_number: number;
+  booker_name: string;
   created_at: string;
 };
 
@@ -183,6 +210,34 @@ export interface Database {
         Args: { p_tournament_id: string; p_team_name: string; p_game_id: string };
         Returns: string;
       };
+      book_tournament_slot: {
+        Args: {
+          p_tournament_id: string;
+          p_slot_number: number;
+          p_team_name: string;
+          p_game_id: string;
+        };
+        Returns: string;
+      };
+      create_event: {
+        Args: {
+          p_event_type: EventType;
+          p_title: string;
+          p_game: GameName;
+          p_mode: string;
+          p_map: string;
+          p_entry_fee: number;
+          p_prize_pool: number;
+          p_max_teams: number;
+          p_players_per_team: number;
+          p_start_at: string;
+          p_rules: string;
+          p_event_poster_path: string;
+          p_invited_slots_poster_path: string;
+          p_rules_poster_path: string;
+        };
+        Returns: string;
+      };
       create_tournament: {
         Args: {
           p_title: string;
@@ -224,9 +279,18 @@ export interface Database {
         Args: { p_tournament_id: string; p_status: 'open' | 'closed' | 'cancelled' };
         Returns: undefined;
       };
+      set_host_profile: {
+        Args: { p_host_about: string; p_host_logo_path: string };
+        Returns: undefined;
+      };
+      get_event_slots: {
+        Args: { p_tournament_id: string };
+        Returns: EventSlot[];
+      };
     };
     Enums: {
       user_role: UserRole;
+      event_type: EventType;
       tournament_status: TournamentStatus;
       host_application_status: 'pending' | 'approved' | 'rejected';
     };

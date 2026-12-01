@@ -2,6 +2,8 @@ import { createClient, type SupabaseClient, type User } from '@supabase/supabase
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from './supabase-config.js';
 import type {
   Database,
+  EventSlot,
+  EventType,
   GameFilter,
   PageName,
   Tournament,
@@ -26,6 +28,7 @@ let currentUser: User | null = null;
 let userData: UserProfile | null = null;
 let allTournaments: Tournament[] = [];
 let filter: GameFilter = 'All';
+let eventFilter: 'all' | EventType = 'all';
 let activePage: PageName = 'home';
 let myBookingsRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 let sessionGeneration = 0;
@@ -34,6 +37,8 @@ let tournamentLoadError: string | null = null;
 
 const PAYMENT_QR_BUCKET = 'payment-qr';
 const PAYMENT_QR_MAX_BYTES = 5 * 1024 * 1024;
+const EVENT_MEDIA_BUCKET = 'event-media';
+const EVENT_MEDIA_MAX_BYTES = 5 * 1024 * 1024;
 const ROOM_CODE_RELEASE_WINDOW_MS = 10 * 60 * 1000;
 
 const configured = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
@@ -135,7 +140,9 @@ async function syncUserProfile(user: User, requestGeneration: number): Promise<v
         email: data.email,
         displayName: data.display_name,
         role: data.role,
-        hostName: data.host_name || ''
+        hostName: data.host_name || '',
+        hostLogoPath: data.host_logo_path,
+        hostAbout: data.host_about
         }
       : null;
   } catch (err) {
@@ -359,6 +366,7 @@ function mapTournament(row: Database['public']['Tables']['tournaments']['Row']):
   return {
     id: row.id,
     title: row.title,
+    eventType: row.event_type,
     game: row.game,
     mode: row.mode,
     map: row.map,
@@ -371,6 +379,11 @@ function mapTournament(row: Database['public']['Tables']['tournaments']['Row']):
     rules: row.rules,
     hostId: row.host_id,
     hostName: row.host_name,
+    hostLogoPath: row.host_logo_path,
+    hostAbout: row.host_about,
+    eventPosterPath: row.event_poster_path,
+    invitedSlotsPosterPath: row.invited_slots_poster_path,
+    rulesPosterPath: row.rules_poster_path,
     status: row.status,
     createdAt: row.created_at
   };
@@ -405,6 +418,20 @@ async function loadTournaments(): Promise<void> {
   }
 }
 
+function eventMediaExtension(file: File): string {
+  const extensions: Record<string, string> = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp'
+  };
+  const extension = extensions[file.type];
+  if (!extension) throw new Error('Choose a PNG, JPG, or WebP image.');
+  if (!file.size || file.size > EVENT_MEDIA_MAX_BYTES) {
+    throw new Error('Each image must be 5 MB or smaller.');
+  }
+  return extension;
+}
+
 function paymentQrExtension(file: File): string {
   const extensions: Record<string, string> = {
     'image/jpeg': 'jpg',
@@ -427,8 +454,117 @@ function scheduleMyBookingsRefresh(delayMs: number): void {
   }, Math.max(1000, Math.min(delayMs, 2147483647)));
 }
 
+function publicMediaUrl(path: string): string {
+  if (!supabase || !path) return '';
+  return supabase.storage.from(EVENT_MEDIA_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+function hostLogoMarkup(path: string, hostName: string, className = 'host-logo'): string {
+  const url = publicMediaUrl(path);
+  return url
+    ? `<img class="${className}" src="${esc(url)}" alt="${esc(hostName)} logo">`
+    : `<span class="host-logo-placeholder ${esc(className)}" aria-hidden="true">${esc(
+        getProfileInitial(hostName)
+      )}</span>`;
+}
+
+function renderHostDirectory(): void {
+  const hostGrid = $('#hostGrid');
+  if (!hostGrid) return;
+
+  const hosts = new Map<string, Tournament>();
+  allTournaments.forEach((tournament) => {
+    if (!hosts.has(tournament.hostId)) hosts.set(tournament.hostId, tournament);
+  });
+
+  const sortedHosts = Array.from(hosts.values()).sort((a, b) =>
+    a.hostName.localeCompare(b.hostName)
+  );
+  if (!sortedHosts.length) {
+    hostGrid.innerHTML = '<div class="empty">Hosts with upcoming events will appear here.</div>';
+    return;
+  }
+
+  hostGrid.innerHTML = sortedHosts
+    .map((host) => {
+      const eventCount = allTournaments.filter((event) => event.hostId === host.hostId).length;
+      const nextEvent = allTournaments
+        .filter((event) => event.hostId === host.hostId)
+        .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt))[0];
+      return `
+        <button type="button" class="host-card" data-host-id="${esc(host.hostId)}">
+          ${hostLogoMarkup(host.hostLogoPath, host.hostName)}
+          <span class="host-card-copy">
+            <strong>${esc(host.hostName || 'Community host')}</strong>
+            <small>${eventCount} upcoming ${eventCount === 1 ? 'event' : 'events'}</small>
+            <small>Next: ${esc(nextEvent ? dateFmt(nextEvent.startAt) : 'To be announced')}</small>
+          </span>
+        </button>
+      `;
+    })
+    .join('');
+}
+
+function bindEventDateButtons(root: ParentNode): void {
+  root.querySelectorAll<HTMLButtonElement>('[data-event-date-id]').forEach((button) => {
+    button.onclick = () => {
+      const tournamentId = button.dataset.eventDateId;
+      if (tournamentId) void openEventDetails(tournamentId);
+    };
+  });
+}
+
+function openHostDetails(hostId: string): void {
+  const hostEvents = allTournaments
+    .filter((event) => event.hostId === hostId)
+    .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+  const host = hostEvents[0];
+  if (!host) return;
+
+  showModal(
+    host.hostName || 'Community host',
+    `
+      <div class="host-detail-head">
+        ${hostLogoMarkup(host.hostLogoPath, host.hostName)}
+        <div>
+          <strong>${esc(host.hostName || 'Community host')}</strong>
+          <div class="muted small">${hostEvents.length} upcoming ${hostEvents.length === 1 ? 'event' : 'events'}</div>
+        </div>
+      </div>
+      <p>${esc(host.hostAbout || 'This host has not added an organization description yet.')}</p>
+      <h3>Event dates</h3>
+      ${
+        hostEvents.length
+          ? hostEvents
+              .map(
+                (event) => `
+                  <div class="rowitem">
+                    <div>
+                      <strong>${esc(event.title)}</strong>
+                      <div class="muted small">${event.eventType === 'scrim' ? 'Scrim' : 'Tournament'} · ${esc(event.game)}</div>
+                    </div>
+                    <button type="button" class="secondary event-date-button" data-event-date-id="${esc(event.id)}">
+                      ${esc(dateFmt(event.startAt))}
+                    </button>
+                  </div>
+                `
+              )
+              .join('')
+          : '<p class="muted">No upcoming event dates.</p>'
+      }
+    `
+  );
+  const modalBody = $('#modalBody');
+  if (modalBody) bindEventDateButtons(modalBody);
+}
+
 function renderTournaments(): void {
-  const list = allTournaments.filter((t) => filter === 'All' || t.game === filter);
+  const list = allTournaments.filter(
+    (t) =>
+      (filter === 'All' || t.game === filter) &&
+      (eventFilter === 'all' || t.eventType === eventFilter)
+  );
+  renderHostDirectory();
   const statEl = $('#statTournaments');
   if (statEl) {
     statEl.textContent = String(list.filter((t) => t.status === 'open').length);
@@ -442,8 +578,8 @@ function renderTournaments(): void {
   const ffOpen = allTournaments.filter(
     (t) => t.game === 'Free Fire' && t.status === 'open'
   ).length;
-  if (pubgCount) pubgCount.textContent = `${pubgOpen} live ${pubgOpen === 1 ? 'scrim' : 'scrims'}`;
-  if (ffCount) ffCount.textContent = `${ffOpen} live ${ffOpen === 1 ? 'scrim' : 'scrims'}`;
+  if (pubgCount) pubgCount.textContent = `${pubgOpen} upcoming ${pubgOpen === 1 ? 'event' : 'events'}`;
+  if (ffCount) ffCount.textContent = `${ffOpen} upcoming ${ffOpen === 1 ? 'event' : 'events'}`;
 
   const grid = $('#tournamentGrid');
   if (!grid) return;
@@ -454,8 +590,7 @@ function renderTournaments(): void {
   }
 
   if (!list.length) {
-    grid.innerHTML =
-      '<div class="empty">No scrims found for this filter. Check back soon or host your own tournament.</div>';
+    grid.innerHTML = '<div class="empty">No upcoming events match these filters. Check back soon or host an event.</div>';
     return;
   }
 
@@ -464,17 +599,28 @@ function renderTournaments(): void {
       (t) => `
         <article class="card">
           <div class="cardtop">
-            <span class="game">${esc(t.game || 'ESPORTS').toUpperCase()}</span>
+            <span class="game">${t.eventType === 'scrim' ? 'SCRIM' : 'TOURNAMENT'} · ${esc(t.game || 'ESPORTS').toUpperCase()}</span>
             <span class="status ${t.status === 'full' ? 'full' : ''}">${esc(t.status || 'open')}</span>
           </div>
+          <div class="event-hostline">
+            <button type="button" class="event-host-button" data-host-id="${esc(t.hostId)}" aria-label="About ${esc(t.hostName)}">
+              ${hostLogoMarkup(t.hostLogoPath, t.hostName, 'host-logo')}
+            </button>
+            <button type="button" class="event-host-name event-date-button" data-host-id="${esc(t.hostId)}">
+              <small class="muted">Hosted by</small>
+              <strong>${esc(t.hostName || 'Community host')}</strong>
+            </button>
+          </div>
           <h3>${esc(t.title)}</h3>
-          <div class="muted small">Hosted by ${esc(t.hostName || 'Community host')}</div>
           <div class="meta">
             <div><small>MODE / MAP</small><strong>${esc(t.mode || 'Squad')} · ${esc(t.map || 'TBA')}</strong></div>
-            <div><small>START TIME</small><strong>${esc(dateFmt(t.startAt))}</strong></div>
+            <div>
+              <small>EVENT DATE</small>
+              <button type="button" class="event-date-button" data-event-date-id="${esc(t.id)}">${esc(dateFmt(t.startAt))}</button>
+            </div>
             <div><small>ENTRY FEE</small><strong>${t.entryFee === 0 ? 'Free' : money(t.entryFee)}</strong></div>
             <div><small>PRIZE POOL</small><strong>${money(t.prizePool)}</strong></div>
-            <div><small>TEAMS</small><strong>${Number(t.bookedTeams || 0)} / ${Number(t.maxTeams || 0)}</strong></div>
+            <div><small>SLOTS</small><strong>${Number(t.bookedTeams || 0)} / ${Number(t.maxTeams || 0)} booked</strong></div>
             <div><small>PER TEAM</small><strong>${Number(t.playersPerTeam || 4)} players</strong></div>
           </div>
           <div class="cardfoot">
@@ -482,10 +628,9 @@ function renderTournaments(): void {
             <button
               type="button"
               class="primary"
-              data-book-id="${esc(t.id)}"
-              ${t.status === 'full' ? 'disabled' : ''}
+              data-event-date-id="${esc(t.id)}"
             >
-              Book slot
+              View slots
             </button>
           </div>
         </article>
@@ -494,24 +639,102 @@ function renderTournaments(): void {
     .join('');
 }
 
-function bookTournament(id: string): void {
+async function openEventDetails(
+  tournamentId: string,
+  confirmationMessage = ''
+): Promise<void> {
+  const tournament = allTournaments.find((event) => event.id === tournamentId);
+  if (!tournament) return;
+
+  const eventLabel = tournament.eventType === 'scrim' ? 'Scrim' : 'Tournament';
+  showModal(`${eventLabel} details`, '<p class="muted">Loading event slots…</p>', true);
+  try {
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const { data, error } = await supabase.rpc('get_event_slots', {
+      p_tournament_id: tournament.id
+    });
+    if (error) throw error;
+
+    const posters = [
+      [tournament.eventPosterPath, 'Tournament poster'],
+      [tournament.invitedSlotsPosterPath, 'Invited slots poster'],
+      [tournament.rulesPosterPath, 'Rules and regulations poster']
+    ]
+      .filter(([path]) => Boolean(path))
+      .map(
+        ([path, label]) => `
+          <figure>
+            <img class="event-poster" src="${esc(publicMediaUrl(path))}" alt="${esc(label)}" loading="lazy">
+            <figcaption class="muted small">${esc(label)}</figcaption>
+          </figure>
+        `
+      )
+      .join('');
+    const slots = data || [];
+    showModal(
+      `${eventLabel}: ${tournament.title}`,
+      `
+        ${confirmationMessage ? note(confirmationMessage, 'ok') : ''}
+        <div class="host-detail-head">
+          ${hostLogoMarkup(tournament.hostLogoPath, tournament.hostName)}
+          <div>
+            <strong>${esc(tournament.hostName || 'Community host')}</strong>
+            <div class="muted small">${esc(dateFmt(tournament.startAt))} · ${esc(tournament.game)}</div>
+          </div>
+        </div>
+        <p>${esc(tournament.hostAbout || 'No host information has been provided.')}</p>
+        ${posters ? `<div class="event-posters">${posters}</div>` : ''}
+        ${
+          tournament.rules.trim()
+            ? `<section class="event-rules"><h3>Rules and regulations</h3><div>${esc(tournament.rules).replace(/\n/g, '<br>')}</div></section>`
+            : ''
+        }
+        <div class="rowitem">
+          <strong>Available slots</strong>
+          <span class="muted small">${tournament.bookedTeams} / ${tournament.maxTeams} booked</span>
+        </div>
+        <div class="slot-grid">
+          ${slots
+            .map((slot: EventSlot) =>
+              slot.is_booked
+                ? `<div class="slot-tile booked"><small>SLOT ${slot.slot_number} · BOOKED</small><strong>${esc(slot.booker_name || 'Player')}</strong><span>${esc(slot.team_name || 'Team')}</span></div>`
+                : `<button type="button" class="slot-tile" data-book-slot="${slot.slot_number}"><small>SLOT ${slot.slot_number} · AVAILABLE</small><strong>Book this slot</strong></button>`
+            )
+            .join('')}
+        </div>
+      `,
+      true
+    );
+
+    const modalBody = $('#modalBody');
+    modalBody?.querySelectorAll<HTMLButtonElement>('[data-book-slot]').forEach((button) => {
+      button.onclick = () => {
+        const slotNumber = Number(button.dataset.bookSlot);
+        if (Number.isInteger(slotNumber) && slotNumber > 0) {
+          openTournamentSlotBooking(tournament, slotNumber);
+        }
+      };
+    });
+  } catch (err) {
+    showModal(`${eventLabel}: ${tournament.title}`, note(appErrorMessage(err), 'error'), true);
+  }
+}
+
+function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): void {
   if (!currentUser) {
     openAuth('login');
     return;
   }
 
-  const tournament = allTournaments.find((t) => t.id === id);
-  if (!tournament) return;
-
   showModal(
-    'Book your team',
+    `Book slot ${slotNumber}`,
     `
       <p class="muted">${esc(tournament.title)} · ${tournament.entryFee === 0 ? 'Free entry' : `${money(tournament.entryFee)} entry fee`}</p>
       <form id="bookForm">
         ${
           tournament.rules.trim()
             ? `<section class="booking-rules">
-                <h3>Scrim rules</h3>
+                <h3>Event rules</h3>
                 <div>${esc(tournament.rules).replace(/\n/g, '<br>')}</div>
                 <label class="rules-ack"><input name="acceptRules" type="checkbox" required> I have read and agree to these rules.</label>
               </section>`
@@ -519,7 +742,7 @@ function bookTournament(id: string): void {
         }
         <div class="field">
           <label>Team name</label>
-          <input name="teamName" maxlength="40" required>
+          <input name="teamName" maxlength="50" required>
         </div>
         <div class="field" style="margin-top:12px">
           <label>In-game team / leader ID</label>
@@ -529,7 +752,7 @@ function bookTournament(id: string): void {
         <button type="submit" class="primary" style="width:100%;margin-top:15px">Confirm booking</button>
       </form>
       <p class="muted small">
-        Booking is confirmed only after the database accepts it. Room details appear in My Bookings 10 minutes before the scrim.
+        Slot availability is checked again by the database when you confirm. Room details appear in My Bookings 10 minutes before the event.
       </p>
     `
   );
@@ -545,19 +768,18 @@ function bookTournament(id: string): void {
     await withButtonLoading(submitBtn, 'Booking...', async () => {
       try {
         if (!supabase) throw new Error('Supabase is not configured.');
-        const { data: bookingId, error } = await supabase.rpc('create_booking', {
-          p_tournament_id: id,
+        const { data: bookingId, error } = await supabase.rpc('book_tournament_slot', {
+          p_tournament_id: tournament.id,
+          p_slot_number: slotNumber,
           p_team_name: String(formData.get('teamName') || '').trim(),
           p_game_id: String(formData.get('gameId') || '').trim()
         });
         if (error) throw error;
-        setNotice($('#bookError'), `Booking confirmed. Booking ID: ${bookingId}`, 'ok');
-        form.reset();
-        if (submitBtn) {
-          submitBtn.disabled = true;
-          submitBtn.textContent = 'Booked';
-        }
         await loadTournaments();
+        await openEventDetails(
+          tournament.id,
+          `Slot ${slotNumber} booked successfully. Booking ID: ${bookingId}`
+        );
       } catch (err) {
         setNotice($('#bookError'), appErrorMessage(err), 'error');
       }
@@ -588,7 +810,7 @@ async function renderMyBookings(): Promise<void> {
 
     if (!data.length) {
       root.innerHTML =
-        '<h2>MY BOOKINGS</h2><div class="panel muted">You have no bookings yet. Explore scrims to reserve a slot.</div>';
+        '<h2>MY BOOKINGS</h2><div class="panel muted">You have no bookings yet. Explore upcoming events to reserve a slot.</div>';
       return;
     }
 
@@ -657,13 +879,13 @@ async function renderMyBookings(): Promise<void> {
           <div class="rowitem">
             <div>
               <strong>${esc(booking.tournament_title || 'Tournament booking')}</strong>
-              <div class="muted small">${esc(booking.team_name)} · ${esc(dateFmt(booking.created_at))}</div>
+              <div class="muted small">Slot ${booking.slot_number} · ${esc(booking.team_name)} · ${esc(dateFmt(booking.created_at))}</div>
             </div>
             <span class="status">${isFree ? 'Free' : esc(booking.payment_status)}</span>
           </div>
           ${
             isFree
-              ? '<p>No payment is needed for this scrim.</p>'
+              ? '<p>No payment is needed for this event.</p>'
               : `<p>Payment: ${booking.payment_status === 'paid' ? 'Paid' : 'Awaiting admin confirmation'}</p>
                 ${
                   qrUrl
@@ -677,10 +899,10 @@ async function renderMyBookings(): Promise<void> {
               ? `<div class="notice"><strong>Room ID:</strong> ${esc(room.room_id || 'Not set')}<br><strong>Room password:</strong> ${esc(room.room_password || 'Not set')}</div>`
               : `<p class="muted small">${
                   isFree
-                    ? 'Room ID and password will appear here 10 minutes before the scrim.'
+                    ? 'Room ID and password will appear here 10 minutes before the event.'
                     : booking.payment_status === 'paid'
-                      ? 'Room ID and password will appear here 10 minutes before the scrim.'
-                      : 'Room ID and password will appear here after the admin confirms payment and 10 minutes before the scrim.'
+                      ? 'Room ID and password will appear here 10 minutes before the event.'
+                      : 'Room ID and password will appear here after the admin confirms payment and 10 minutes before the event.'
                 }</p>`
           }
         </section>
@@ -694,10 +916,14 @@ async function renderMyBookings(): Promise<void> {
 }
 
 function renderHost(): void {
+  const isCurrent = beginPageRender('host');
   const root = $('#pageContent');
   if (!root) return;
 
   const approved = Boolean(userData && ['host', 'admin', 'owner'].includes(userData.role));
+  const myEvents = allTournaments
+    .filter((event) => event.hostId === currentUser?.id)
+    .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
 
   root.innerHTML = `
     <div class="sectionhead">
@@ -711,10 +937,41 @@ function renderHost(): void {
       approved
         ? `
           <div class="panel">
-            <h3>Create a tournament</h3>
+            <h3>Host profile</h3>
+            <p class="muted small">Your host name, logo, and organization information appear on your public event cards.</p>
+            <form id="hostProfileForm" class="formgrid">
+              <div class="field full">
+                <label for="hostLogo">Host logo (PNG, JPG, or WebP; max 5 MB)</label>
+                <input id="hostLogo" name="hostLogo" type="file" accept="image/png,image/jpeg,image/webp">
+                ${
+                  userData?.hostLogoPath
+                    ? `<div class="host-profile-logo">${hostLogoMarkup(userData.hostLogoPath, userData.hostName || 'Host')}</div>
+                       <label class="remove-qr"><input name="removeHostLogo" type="checkbox"> Remove current logo</label>`
+                    : '<p class="muted small">No host logo uploaded.</p>'
+                }
+              </div>
+              <div class="field full">
+                <label for="hostAbout">About your organization (up to 1000 characters)</label>
+                <textarea id="hostAbout" name="hostAbout" rows="3" maxlength="1000">${esc(userData?.hostAbout || '')}</textarea>
+              </div>
+              <div class="field full">
+                <div id="hostProfileNotice"></div>
+                <button type="submit" class="secondary">Save host profile</button>
+              </div>
+            </form>
+          </div>
+          <div class="panel" style="margin-top:16px">
+            <h3>Create an event</h3>
             <form id="createTournament" class="formgrid">
               <div class="field">
-                <label>Tournament name</label>
+                <label>Event type</label>
+                <select name="eventType" id="eventType">
+                  <option value="scrim">Scrim</option>
+                  <option value="tournament">Tournament</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Event name</label>
                 <input name="title" maxlength="70" required>
               </div>
               <div class="field">
@@ -746,7 +1003,7 @@ function renderHost(): void {
                 <input name="prizePool" type="number" min="0" max="10000000" value="0" required>
               </div>
               <div class="field">
-                <label>Maximum teams</label>
+                <label>Available slots</label>
                 <input name="maxTeams" type="number" min="2" max="100" value="25" required>
               </div>
               <div class="field">
@@ -765,19 +1022,58 @@ function renderHost(): void {
                 <label>Rules / notes</label>
                 <textarea name="rules" rows="3" maxlength="2000"></textarea>
               </div>
+              <div class="field full hidden" id="eventPosterFields">
+                <h4>Tournament posters (all three are required)</h4>
+                <div class="formgrid">
+                  <div class="field">
+                    <label>Main tournament poster</label>
+                    <input name="eventPoster" type="file" accept="image/png,image/jpeg,image/webp">
+                  </div>
+                  <div class="field">
+                    <label>Invited slots poster</label>
+                    <input name="invitedSlotsPoster" type="file" accept="image/png,image/jpeg,image/webp">
+                  </div>
+                  <div class="field full">
+                    <label>Rules and regulations poster</label>
+                    <input name="rulesPoster" type="file" accept="image/png,image/jpeg,image/webp">
+                  </div>
+                </div>
+                <p class="muted small">Upload image files only (PNG, JPG, or WebP; max 5 MB each).</p>
+              </div>
               <div class="field full">
                 <div id="createError"></div>
-                <button type="submit" class="primary">Publish tournament</button>
+                <button type="submit" class="primary">Publish event</button>
               </div>
             </form>
           </div>
+          <h3>My upcoming events (${myEvents.length})</h3>
+          <section class="panel">
+            ${
+              myEvents.length
+                ? myEvents
+                    .map(
+                      (event) => `
+                        <div class="rowitem">
+                          <div>
+                            <strong>${esc(event.title)}</strong>
+                            <div class="muted small">${event.eventType === 'scrim' ? 'Scrim' : 'Tournament'} · ${esc(event.game)} · ${event.bookedTeams}/${event.maxTeams} slots booked</div>
+                          </div>
+                          <button type="button" class="secondary event-date-button" data-event-date-id="${esc(event.id)}">${esc(dateFmt(event.startAt))}</button>
+                        </div>
+                      `
+                    )
+                    .join('')
+                : '<p class="muted">Your upcoming events will appear here.</p>'
+            }
+          </section>
         `
         : `
           <div class="panel">
             <h3>Become a host</h3>
             <p class="muted">
-              Submit your host application. An administrator must approve it before you can publish tournaments.
+              Apply to publish scrims and tournaments. An administrator must approve your application before you can host.
             </p>
+            <p class="muted small">Application notes and contact details are private. After approval, you can add a separate public host description.</p>
             <form id="hostApply" class="formgrid">
               <div class="field">
                 <label>Display / organization name</label>
@@ -788,7 +1084,7 @@ function renderHost(): void {
                 <input name="phone" maxlength="20" required>
               </div>
               <div class="field full">
-                <label>Why do you want to host?</label>
+                <label>About your organization for application review</label>
                 <textarea name="about" rows="3" maxlength="1000" required></textarea>
               </div>
               <div class="field full">
@@ -802,42 +1098,170 @@ function renderHost(): void {
   `;
 
   if (approved) {
+    const profileForm = $<HTMLFormElement>('#hostProfileForm');
     const form = $<HTMLFormElement>('#createTournament');
-    if (!form) return;
+  if (!profileForm || !form) return;
 
-    form.onsubmit = async (e) => {
-      e.preventDefault();
-      const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
-      const formData = new FormData(form);
+  profileForm.onsubmit = async (event) => {
+    event.preventDefault();
+    const submitBtn = profileForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const values = new FormData(profileForm);
+    await withButtonLoading(submitBtn, 'Saving...', async () => {
+      const uploadedPaths: string[] = [];
+      let saved = false;
+      try {
+        const client = supabase;
+        const account = currentUser;
+        const profile = userData;
+        if (!client || !account || !profile) {
+          throw new Error('Please sign in with an approved host account.');
+        }
+        const selectedFile = profileForm.querySelector<HTMLInputElement>('input[name="hostLogo"]')?.files?.[0];
+        let hostLogoPath = profile.hostLogoPath;
+        if (selectedFile) {
+          const extension = eventMediaExtension(selectedFile);
+          hostLogoPath = `${account.id}/hosts/${crypto.randomUUID()}.${extension}`;
+          const { error } = await client.storage
+            .from(EVENT_MEDIA_BUCKET)
+            .upload(hostLogoPath, selectedFile, {
+              cacheControl: '3600',
+              contentType: selectedFile.type,
+              upsert: false
+            });
+          if (error) throw error;
+          uploadedPaths.push(hostLogoPath);
+        } else if (values.has('removeHostLogo')) {
+          hostLogoPath = '';
+        }
 
-      await withButtonLoading(submitBtn, 'Publishing...', async () => {
-        try {
-          const startAt = new Date(String(formData.get('startAt') || ''));
-          if (Number.isNaN(startAt.getTime()) || startAt <= new Date()) {
-            throw new Error('Choose a future start time.');
+        const hostAbout = String(values.get('hostAbout') || '').trim();
+        const { error } = await client.rpc('set_host_profile', {
+          p_host_about: hostAbout,
+          p_host_logo_path: hostLogoPath
+        });
+        if (error) throw error;
+        saved = true;
+
+        profile.hostAbout = hostAbout;
+        profile.hostLogoPath = hostLogoPath;
+        if (isCurrent()) {
+          renderHost();
+          setNotice($('#hostProfileNotice'), 'Host profile saved.', 'ok');
+        }
+      } catch (err) {
+        let message = appErrorMessage(err);
+        if (!saved && uploadedPaths.length && supabase) {
+          try {
+            const { error } = await supabase.storage.from(EVENT_MEDIA_BUCKET).remove(uploadedPaths);
+            if (error) throw error;
+          } catch (cleanupError) {
+            console.error('Could not remove an unused host logo:', cleanupError);
+            message += ` Logo cleanup failed: ${appErrorMessage(cleanupError)}`;
           }
-          if (!supabase) throw new Error('Supabase is not configured.');
-          const { error } = await supabase.rpc('create_tournament', {
+        }
+        if (isCurrent()) setNotice($('#hostProfileNotice'), message, 'error');
+      }
+    });
+  };
+
+  const eventTypeInput = $<HTMLSelectElement>('#eventType');
+  const posterFields = $('#eventPosterFields');
+  const updatePosterRequirements = (): void => {
+    const required = eventTypeInput?.value === 'tournament';
+    posterFields?.classList.toggle('hidden', !required);
+    posterFields?.querySelectorAll<HTMLInputElement>('input[type="file"]').forEach((input) => {
+      input.required = Boolean(required);
+    });
+  };
+  eventTypeInput?.addEventListener('change', updatePosterRequirements);
+  updatePosterRequirements();
+
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const formData = new FormData(form);
+
+    await withButtonLoading(submitBtn, 'Publishing...', async () => {
+      const client = supabase;
+      const account = currentUser;
+      const uploadedPaths: string[] = [];
+      let published = false;
+      try {
+        const startAt = new Date(String(formData.get('startAt') || ''));
+        if (Number.isNaN(startAt.getTime()) || startAt <= new Date()) {
+            throw new Error('Choose a future start time.');
+        }
+        if (!client || !account) throw new Error('Please sign in with an approved host account.');
+        const selectedEventType = String(formData.get('eventType') || 'scrim');
+        if (selectedEventType !== 'scrim' && selectedEventType !== 'tournament') {
+            throw new Error('Choose a valid event type.');
+        }
+        const eventType: EventType = selectedEventType;
+        const eventId = crypto.randomUUID();
+        const uploadPoster = async (name: string, inputName: string): Promise<string> => {
+            const file = form.querySelector<HTMLInputElement>(`input[name="${inputName}"]`)?.files?.[0];
+            if (!file) return '';
+            const extension = eventMediaExtension(file);
+            const path = `${account.id}/events/${eventId}/${name}.${extension}`;
+            const { error } = await client.storage
+              .from(EVENT_MEDIA_BUCKET)
+              .upload(path, file, {
+                cacheControl: '3600',
+                contentType: file.type,
+                upsert: false
+              });
+            if (error) throw error;
+            uploadedPaths.push(path);
+            return path;
+        };
+        let eventPosterPath = '';
+        let invitedSlotsPosterPath = '';
+        let rulesPosterPath = '';
+        if (eventType === 'tournament') {
+            eventPosterPath = await uploadPoster('poster', 'eventPoster');
+            invitedSlotsPosterPath = await uploadPoster('invited-slots', 'invitedSlotsPoster');
+            rulesPosterPath = await uploadPoster('rules', 'rulesPoster');
+        }
+        const { error } = await client.rpc('create_event', {
+            p_event_type: eventType,
             p_title: String(formData.get('title') || '').trim(),
             p_game: String(formData.get('game') || '') as Tournament['game'],
-            p_mode: String(formData.get('mode') || ''),
+            p_mode: String(formData.get('mode') || '').trim(),
             p_map: String(formData.get('map') || '').trim(),
             p_entry_fee: Number(formData.get('entryFee')),
             p_prize_pool: Number(formData.get('prizePool')),
             p_max_teams: Number(formData.get('maxTeams')),
             p_players_per_team: Number(formData.get('playersPerTeam')),
             p_start_at: startAt.toISOString(),
-            p_rules: String(formData.get('rules') || '')
-          });
-          if (error) throw error;
-          setNotice($('#createError'), 'Tournament published successfully.', 'ok');
-          form.reset();
-          await loadTournaments();
-        } catch (err) {
-          setNotice($('#createError'), appErrorMessage(err), 'error');
+            p_rules: String(formData.get('rules') || ''),
+            p_event_poster_path: eventPosterPath,
+            p_invited_slots_poster_path: invitedSlotsPosterPath,
+            p_rules_poster_path: rulesPosterPath
+        });
+        if (error) throw error;
+        published = true;
+        form.reset();
+        updatePosterRequirements();
+        await loadTournaments();
+        if (isCurrent()) {
+            renderHost();
+            setNotice($('#createError'), 'Event published successfully.', 'ok');
         }
-      });
-    };
+      } catch (err) {
+        let message = appErrorMessage(err);
+        if (!published && uploadedPaths.length && client) {
+          try {
+              const { error } = await client.storage.from(EVENT_MEDIA_BUCKET).remove(uploadedPaths);
+            if (error) throw error;
+          } catch (cleanupError) {
+            console.error('Could not remove unused event posters:', cleanupError);
+            message += ` Poster cleanup failed: ${appErrorMessage(cleanupError)}`;
+          }
+        }
+        if (isCurrent()) setNotice($('#createError'), message, 'error');
+      }
+    });
+  };
   } else {
     const form = $<HTMLFormElement>('#hostApply');
     if (!form) return;
@@ -859,10 +1283,11 @@ function renderHost(): void {
             status: 'pending'
           });
           if (error) throw error;
+          if (!isCurrent()) return;
           setNotice($('#hostError'), 'Application submitted. You will be notified after review.', 'ok');
           form.reset();
         } catch (err) {
-          setNotice($('#hostError'), appErrorMessage(err), 'error');
+          if (isCurrent()) setNotice($('#hostError'), appErrorMessage(err), 'error');
         }
       });
     };
@@ -973,7 +1398,7 @@ async function renderAdmin(
       <h2>ADMIN DASHBOARD</h2>
       <p class="muted">Create scrims, manage payment and room details, and update booking payment status.</p>
       <section class="panel">
-        <h3>Create a scrim / tournament</h3>
+        <h3>Create a scrim</h3>
         <form id="adminCreateTournament" class="formgrid">
           <div class="field"><label>Tournament name</label><input name="title" maxlength="70" required></div>
           <div class="field"><label>Game</label><select name="game"><option>PUBG Mobile</option><option>Free Fire</option></select></div>
@@ -1031,7 +1456,7 @@ async function renderAdmin(
                         tournamentBookings.length
                           ? tournamentBookings.map((booking) => `
                               <div class="rowitem">
-                                <div><strong>${esc(booking.team_name)}</strong><div class="muted small">${esc(booking.player_email)} · ${esc(booking.game_id)} · ${esc(dateFmt(booking.created_at))}</div></div>
+                                <div><strong>Slot ${booking.slot_number} · ${esc(booking.team_name)}</strong><div class="muted small">${esc(booking.player_email)} · ${esc(booking.game_id)} · ${esc(dateFmt(booking.created_at))}</div></div>
                                 ${
                                   booking.entry_fee === 0
                                     ? '<span class="status">Free</span>'
@@ -1369,6 +1794,15 @@ function bindEvents(): void {
     };
   });
 
+  $$('[data-event-filter]').forEach((btn) => {
+    btn.onclick = () => {
+      $$('[data-event-filter]').forEach((item) => item.classList.toggle('active', item === btn));
+      const selected = btn.dataset.eventFilter;
+      eventFilter = selected === 'scrim' || selected === 'tournament' ? selected : 'all';
+      renderTournaments();
+    };
+  });
+
   $$('[data-page]').forEach((btn) => {
     btn.onclick = () => navigate((btn.dataset.page as PageName) || 'home');
   });
@@ -1458,16 +1892,31 @@ function bindEvents(): void {
     };
   }
 
-  $('#tournamentGrid')?.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-book-id]');
-    if (btn && !btn.disabled && btn.dataset.bookId) {
-      bookTournament(btn.dataset.bookId);
+  $('#hostGrid')?.addEventListener('click', (event) => {
+    const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-host-id]');
+    if (button?.dataset.hostId) openHostDetails(button.dataset.hostId);
+  });
+
+  $('#tournamentGrid')?.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement | null;
+    const hostButton = target?.closest<HTMLButtonElement>('[data-host-id]');
+    if (hostButton?.dataset.hostId) {
+      openHostDetails(hostButton.dataset.hostId);
+      return;
     }
+    const dateButton = target?.closest<HTMLButtonElement>('[data-event-date-id]');
+    if (dateButton?.dataset.eventDateId) void openEventDetails(dateButton.dataset.eventDateId);
   });
 
   $('#pageContent')?.addEventListener('click', async (e) => {
     const target = e.target as HTMLElement | null;
     if (!target) return;
+
+    const eventDateButton = target.closest<HTMLButtonElement>('[data-event-date-id]');
+    if (eventDateButton?.dataset.eventDateId) {
+      void openEventDetails(eventDateButton.dataset.eventDateId);
+      return;
+    }
 
     const approveBtn = target.closest<HTMLButtonElement>('[data-approve-id]');
     const approveId = approveBtn?.dataset.approveId;
@@ -1636,7 +2085,55 @@ function initSupabase(): void {
   }
 }
 
+function initIntro(): void {
+  const intro = $('#intro');
+  const startButton = $('#introStart');
+  if (!(intro instanceof HTMLDivElement) || !(startButton instanceof HTMLButtonElement)) return;
+
+  const backgroundElements = Array.from(document.body.children)
+    .filter((element): element is HTMLElement => element instanceof HTMLElement && element !== intro)
+    .map((element) => ({ element, wasInert: element.inert }));
+  backgroundElements.forEach(({ element }) => {
+    element.inert = true;
+  });
+  document.body.classList.add('intro-open');
+  startButton.focus({ preventScroll: true });
+
+  intro.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      startButton.focus();
+    }
+  });
+
+  startButton.addEventListener('click', () => {
+    startButton.disabled = true;
+    const finish = (): void => {
+      intro.remove();
+      document.body.classList.remove('intro-open');
+      backgroundElements.forEach(({ element, wasInert }) => {
+        element.inert = wasInert;
+      });
+    };
+
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      finish();
+      return;
+    }
+
+    intro.classList.add('is-closing');
+    const fallbackTimer = window.setTimeout(finish, 1000);
+
+    intro.addEventListener('animationend', (event) => {
+      if (event.target !== intro || event.animationName !== 'introReveal') return;
+      window.clearTimeout(fallbackTimer);
+      finish();
+    });
+  });
+}
+
 const yearEl = $('#year');
 if (yearEl) yearEl.textContent = String(new Date().getFullYear());
+initIntro();
 bindEvents();
 initSupabase();
