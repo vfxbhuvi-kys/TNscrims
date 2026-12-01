@@ -45,7 +45,8 @@ The browser client is configured at build time with `SUPABASE_URL` and `SUPABASE
    npm run build
    ```
 
-6. Publish the contents of `public/` to your static web host. The build creates `public/js/app.js`; apply the Supabase migrations and deploy the `create-admin` Edge Function before publishing a frontend that depends on those changes. Serve the site over HTTP(S), not `file://`.
+6. If deploying with Vercel, add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` under **Project Settings → Environment Variables** for the Production environment (and Preview/Development when needed). Vercel applies environment-variable changes only to new deployments, so redeploy after adding or changing them. The build now fails explicitly if either variable is missing instead of publishing a frontend that cannot connect to Supabase.
+7. Publish the contents of `public/` to your static web host. The build creates `public/js/app.js`; apply the Supabase migrations and deploy the `create-admin` Edge Function before publishing a frontend that depends on those changes. Serve the site over HTTP(S), not `file://`.
 
 Users must register in Supabase. Existing Firebase accounts, passwords, and bookings are not imported or linked; bookings are tied to their Supabase user IDs.
 
