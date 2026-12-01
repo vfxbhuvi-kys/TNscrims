@@ -877,8 +877,24 @@ textarea {
 .footer-inner {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 15px;
   flex-wrap: wrap;
+}
+
+.footer-credit {
+  display: grid;
+  gap: 6px;
+}
+
+.footer-credit a {
+  color: var(--ink);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.footer-credit a:hover {
+  color: var(--accent);
 }
 
 .modal {
