@@ -20,7 +20,7 @@ No payment gateway is connected. Payment status is updated manually by admins; b
 
 The browser client is configured at build time with `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Use a separate nonproduction Supabase project for local and staging builds, and the production project only for production builds. Publishable keys are intended for browser use; never put a `service_role` key in the website or commit one to source control.
 
-1. In the Supabase Dashboard, open **Authentication → Providers → Email** and disable **Confirm email** to let new users sign in immediately after registration. This means email addresses are not verified; keep admin and owner roles assigned only through the secure role-management flow.
+1. In the Supabase Dashboard, keep **Authentication → Providers → Email → Confirm email** enabled so users must verify their email address. Configure custom SMTP for production confirmation and password-reset emails. Under **Authentication → URL Configuration**, set the Site URL to your deployed site and add its URL to the redirect allow list.
 2. Open **SQL Editor** and run the SQL files in `supabase/migrations` in filename order. This creates the tables, signup profile trigger, RLS policies, and secure database functions.
 3. Register the account that should own the site, then promote that account from the SQL Editor. Replace the email with the exact owner email:
 

@@ -239,7 +239,12 @@ function openAuth(mode: 'login' | 'register' = 'login'): void {
           ${isRegister ? 'Create account' : 'Login'}
         </button>
       </form>
-      <p class="muted small">Sign in with your email and password. New accounts can sign in immediately when email confirmation is disabled in Supabase.</p>
+      ${
+        !isRegister
+          ? '<button type="button" class="secondary" id="forgotPasswordBtn" style="margin-top:12px">Forgot password?</button>'
+          : ''
+      }
+      <p class="muted small">New accounts may need to confirm their email before signing in.</p>
     `
   );
 
@@ -249,6 +254,30 @@ function openAuth(mode: 'login' | 'register' = 'login'): void {
 
   const form = $<HTMLFormElement>('#authForm');
   if (!form) return;
+
+  const forgotPasswordBtn = $('#forgotPasswordBtn');
+  if (forgotPasswordBtn instanceof HTMLButtonElement) {
+    forgotPasswordBtn.onclick = async () => {
+      const emailInput = form.querySelector<HTMLInputElement>('input[name="email"]');
+      if (!emailInput || !emailInput.reportValidity()) return;
+
+      await withButtonLoading(forgotPasswordBtn, 'Sending...', async () => {
+        try {
+          const { error } = await supabase!.auth.resetPasswordForEmail(emailInput.value.trim(), {
+            redirectTo: window.location.origin
+          });
+          if (error) throw error;
+          setNotice(
+            $('#authError'),
+            'If an account exists for this email, a password reset link has been sent.',
+            'ok'
+          );
+        } catch (err) {
+          setNotice($('#authError'), appErrorMessage(err), 'error');
+        }
+      });
+    };
+  }
 
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -272,7 +301,7 @@ function openAuth(mode: 'login' | 'register' = 'login'): void {
           if (!data.session) {
             setNotice(
               $('#authError'),
-              'Account created. Check your inbox and follow the email confirmation link to activate your account.',
+              'If this is a new account, check your inbox for a confirmation link. If you have registered before, switch to Login or use Forgot password.',
               'ok'
             );
             return;
@@ -284,6 +313,43 @@ function openAuth(mode: 'login' | 'register' = 'login'): void {
         closeModal();
       } catch (err) {
         setNotice($('#authError'), appErrorMessage(err), 'error');
+      }
+    });
+  };
+}
+
+function openPasswordUpdate(): void {
+  if (!supabase) return;
+
+  showModal(
+    'Set a new password',
+    `
+      <form id="passwordUpdateForm">
+        <div class="field">
+          <label>New password</label>
+          <input type="password" name="password" minlength="8" required autocomplete="new-password">
+        </div>
+        <div id="passwordUpdateError"></div>
+        <button type="submit" class="primary" style="width:100%;margin-top:16px">Update password</button>
+      </form>
+    `
+  );
+
+  const form = $<HTMLFormElement>('#passwordUpdateForm');
+  if (!form) return;
+
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const password = String(new FormData(form).get('password') || '');
+
+    await withButtonLoading(submitBtn, 'Updating...', async () => {
+      try {
+        const { error } = await supabase!.auth.updateUser({ password });
+        if (error) throw error;
+        setNotice($('#passwordUpdateError'), 'Password updated successfully.', 'ok');
+      } catch (err) {
+        setNotice($('#passwordUpdateError'), appErrorMessage(err), 'error');
       }
     });
   };
@@ -1534,7 +1600,11 @@ function initSupabase(): void {
         detectSessionInUrl: true
       }
     });
-    supabase.auth.onAuthStateChange((_event, session) => {
+    supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        window.setTimeout(openPasswordUpdate, 0);
+      }
+
       const previousUserId = currentUser?.id || null;
       const previousRole = userData?.role || 'player';
       const requestGeneration = ++sessionGeneration;
