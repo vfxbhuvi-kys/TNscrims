@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 360" fill="none">
+  <defs>
+    <radialGradient id="sun" cx="0" cy="0" r="1" gradientTransform="matrix(0 154 -190 0 644 106)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFD989" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#FFD989" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="canopy" x1="488" x2="737" y1="66" y2="158" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F6D28C"/>
+      <stop offset="1" stop-color="#D89142"/>
+    </linearGradient>
+    <linearGradient id="ridge" x1="430" x2="800" y1="183" y2="310" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#DAB77C" stop-opacity=".26"/>
+      <stop offset="1" stop-color="#B37A42" stop-opacity=".62"/>
+    </linearGradient>
+    <linearGradient id="crate" x1="618" x2="729" y1="241" y2="328" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E8B760"/>
+      <stop offset="1" stop-color="#A96838"/>
+    </linearGradient>
+  </defs>
+  <circle cx="644" cy="106" r="190" fill="url(#sun)"/>
+  <circle cx="644" cy="106" r="52" fill="#F8D997" fill-opacity=".72"/>
+  <path d="m391 254 119-89 53 45 76-91 161 141v100H391v-106Z" fill="#D6B77D" fill-opacity=".42"/>
+  <path d="m438 271 111-84 50 42 61-74 140 102v103H438v-89Z" fill="url(#ridge)"/>
+  <path d="M473 156c28-45 82-89 135-89 46 0 91 35 128 89-62-22-130-25-263 0Z" fill="url(#canopy)" fill-opacity=".92"/>
+  <path d="M476 156c57-26 174-31 260 0M536 111l-7 35m57-68 5 61m57-57-14 59m58-40 24 40" stroke="#FFF5DC" stroke-opacity=".7" stroke-width="3"/>
+  <path d="m505 158 76 89m57-92-31 93m-69-90 14 95m112-95-55 94" stroke="#A56B42" stroke-opacity=".62" stroke-width="2"/>
+  <circle cx="612" cy="252" r="10" fill="#46514C"/>
+  <path d="m604 265 15-2 12 28-29 1 2-27Zm-3 27-9 24m35-24 10 24m-34-47-17 12m29-13 16 11" stroke="#46514C" stroke-linecap="round" stroke-linejoin="round" stroke-width="7"/>
+  <path d="M654 250h78l-8 71h-74l4-71Z" fill="url(#crate)"/>
+  <path d="M654 250h78l-7 15h-73l2-15Zm-1 48h73m-49-33v33m25-33v33" stroke="#FFE4A9" stroke-opacity=".7" stroke-width="4"/>
+  <path d="M438 335c92-25 190-19 362-4" stroke="#C3935D" stroke-linecap="round" stroke-opacity=".45" stroke-width="3"/>
+</svg>
