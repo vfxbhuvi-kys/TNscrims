@@ -7,7 +7,7 @@ A responsive esports scrim and tournament booking site for PUBG Mobile and Free 
 - Email/password registration and login with persistent Supabase sessions.
 - Supabase sessions persist across page reloads, with a top-right profile menu for account details, bookings, host dashboard, and sign out.
 - Host and event discovery, numbered slot booking, and account booking history.
-- Host applications and owner review.
+- Host applications and owner review. Applicants can optionally include WhatsApp, YouTube, and Instagram contact details; channel links remain private to the applicant and owner.
 - Approved hosts can publish scrims and tournaments, set each event's slot capacity, and add a public host logo and organization description.
 - Tournament listings include the main, invited-slots, and rules posters. Booked public slots show the booker's display name and team name, never their email address.
 - Admins upload payment QR images for paid scrims; confirmed players can see them in My Bookings. Free scrims hide payment details, and room codes appear there 10 minutes before start for free bookings or after admin payment confirmation for paid bookings.
@@ -22,7 +22,7 @@ No payment gateway is connected. Payment status is updated manually by admins; b
 The browser client is configured at build time with `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Use a separate nonproduction Supabase project for local and staging builds, and the production project only for production builds. Publishable keys are intended for browser use; never put a `service_role` key in the website or commit one to source control.
 
 1. In the Supabase Dashboard, keep **Authentication → Providers → Email → Confirm email** enabled so users must verify their email address. Configure custom SMTP for production confirmation and password-reset emails. Under **Authentication → URL Configuration**, set the Site URL to your deployed site and add its URL to the redirect allow list.
-2. Open **SQL Editor** and run the SQL files in `supabase/migrations` in filename order. This creates the tables, signup profile trigger, RLS policies, and secure database functions.
+2. Open **SQL Editor** and run the SQL files in `supabase/migrations` in filename order. This creates the tables, signup profile trigger, RLS policies, and secure database functions. The host-application channel fields are added by `20261202025918_add_host_application_channel_links.sql`; apply it before deploying a frontend that submits those fields.
 3. Register the account that should own the site, then promote that account from the SQL Editor. Replace the email with the exact owner email:
 
    ```sql
@@ -54,7 +54,7 @@ Users must register in Supabase. Existing Firebase accounts, passwords, and book
 ## Database
 
 - `profiles` — account display name, role, and host branding, created by an Auth trigger.
-- `host_applications` — player host applications and review status.
+- `host_applications` — player host applications and review status, including private WhatsApp and optional YouTube/Instagram contact links visible only to the applicant and owner.
 - `tournaments` — scrim/tournament details, host branding snapshots, poster paths, status, and capacity.
 - `bookings` — confirmed reservations with numbered slots and private player details.
 - `tournament_operations` — private payment instructions and QR image paths, readable by staff and bookers of paid tournaments.

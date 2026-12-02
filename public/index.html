@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#090d18">
+  <meta name="theme-color" content="#f4f8ff">
   <title>ScrimBook — Competitive scrims</title>
   <link rel="icon" href="./images/scrims-logo.jpeg" type="image/jpeg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
@@ -66,49 +66,93 @@
 
   <main id="homePage">
     <div class="wrap">
-      <button type="button" class="host-banner" id="heroHost">Host your own tournament and reach players across Tamil Nadu <span>›</span></button>
-      <section class="hero">
-        <div class="hero-orbit" aria-hidden="true"></div>
+      <section class="hero scroll-reveal" aria-labelledby="heroTitle">
         <div class="hero-copy">
-          <div class="eyebrow">LIVE SCRIM NETWORK</div>
-          <h1>PUBG and Free Fire matches are on now</h1>
-          <p>Pick a slot, register your team and check My Bookings for room details when they are available.</p>
-          <button type="button" class="primary hero-action" id="exploreBtn">Book now</button>
+          <div class="eyebrow hero-eyebrow"><span class="live-indicator"></span>SCRIMBOOK <span aria-hidden="true">·</span> TAMIL NADU</div>
+          <h1 id="heroTitle">Find your next <span>winning lobby.</span></h1>
+          <p>Discover community-run PUBG Mobile and Free Fire scrims. Pick your event, claim a slot, and get ready to play.</p>
+          <div class="hero-actions">
+            <button type="button" class="primary hero-action" id="exploreBtn">Explore events <span aria-hidden="true">→</span></button>
+            <button type="button" class="secondary hero-host-action" id="heroHost">Host a scrim <span aria-hidden="true">↗</span></button>
+          </div>
+          <div class="hero-note"><span class="hero-note-mark" aria-hidden="true">✦</span> Made for players. Powered by the community.</div>
+        </div>
+        <div class="hero-visual" role="group" aria-label="Current event availability">
+          <div class="hero-board">
+            <div class="hero-board-head">
+              <span class="board-brand"><span class="board-brand-mark">S</span> scrimbook</span>
+              <span class="board-online"><i></i> EVENT HUB</span>
+            </div>
+            <div class="hero-board-content">
+              <div class="hero-board-sidebar">
+                <span class="board-kicker">YOUR NEXT MATCH</span>
+                <strong>Choose your game.<br>Find your squad.</strong>
+                <span class="board-caption">One place for scrims and tournaments across Tamil Nadu.</span>
+                <span class="board-decoration" aria-hidden="true">✳</span>
+              </div>
+              <div class="hero-board-events">
+                <div class="board-section-title">
+                  <span>OPEN LOBBIES</span>
+                  <span>COMMUNITY EVENTS</span>
+                </div>
+                <div class="hero-event-row">
+                  <span class="hero-game-icon pubg-icon">P</span>
+                  <span class="hero-event-copy"><strong>PUBG Mobile</strong><small>Squad up and take the drop</small></span>
+                  <span class="hero-event-count" id="pubgCount">Loading events…</span>
+                </div>
+                <div class="hero-event-row">
+                  <span class="hero-game-icon ff-icon">F</span>
+                  <span class="hero-event-copy"><strong>Free Fire</strong><small>Find your next battle</small></span>
+                  <span class="hero-event-count" id="ffCount">Loading events…</span>
+                </div>
+                <div class="board-footer"><span>✦</span> Your next great match starts here</div>
+              </div>
+            </div>
+          </div>
+          <span class="hero-float-tag hero-float-tag-top"><span>✦</span> PLAY TOGETHER</span>
+          <span class="hero-float-tag hero-float-tag-bottom"><i></i> LOBBIES OPEN</span>
         </div>
       </section>
 
-      <section class="promo">
-        <div>
-          <b>List your tournament for free</b>
-          <span>Channels and clans can host here</span>
+      <section class="promo scroll-reveal">
+        <span class="promo-mark" aria-hidden="true">✦</span>
+        <div class="promo-copy">
+          <b>Bring your community to the lobby</b>
+          <span>Publish your scrim or tournament and find your next players.</span>
         </div>
-        <button type="button" class="primary" data-page="host">Host now</button>
+        <button type="button" class="primary" data-page="host">Start hosting <span aria-hidden="true">→</span></button>
       </section>
 
-      <section class="game-section">
-        <h2>Choose your game</h2>
+      <section class="game-section scroll-reveal">
+        <div class="section-intro">
+          <div class="eyebrow">PICK YOUR BATTLEFIELD</div>
+          <h2>Choose your game</h2>
+          <p class="muted">Jump into the communities and events you love.</p>
+        </div>
         <div class="game-grid">
           <button type="button" class="game-tile pubg" data-filter="PUBG Mobile">
             <span class="game-ring"></span>
+            <span class="game-badge">BATTLE ROYALE</span>
             <span class="game-name">PUBG Mobile</span>
-            <span class="game-count" id="pubgCount">Upcoming events</span>
-            <span class="game-open">Open slots ›</span>
+            <span class="game-count">Build your squad and drop in</span>
+            <span class="game-open">Explore events <span aria-hidden="true">→</span></span>
           </button>
           <button type="button" class="game-tile freefire" data-filter="Free Fire">
             <span class="game-ring"></span>
+            <span class="game-badge">BATTLE ROYALE</span>
             <span class="game-name">Free Fire</span>
-            <span class="game-count" id="ffCount">Upcoming events</span>
-            <span class="game-open">Open slots ›</span>
+            <span class="game-count">Fast matches. Big plays.</span>
+            <span class="game-open">Explore events <span aria-hidden="true">→</span></span>
           </button>
         </div>
       </section>
 
-      <section class="section" id="hosts">
+      <section class="section scroll-reveal" id="hosts">
         <div class="sectionhead">
           <div>
             <div class="eyebrow">Community organizers</div>
             <h2>UPCOMING HOSTS</h2>
-            <div class="muted small">Choose a host to learn about their events and schedule.</div>
+            <div class="muted small">Choose a host to see their scrims and tournaments, then open an event to view its slots.</div>
           </div>
         </div>
         <div class="grid host-grid" id="hostGrid">
@@ -116,7 +160,7 @@
         </div>
       </section>
 
-      <section class="section" id="tournaments">
+      <section class="section scroll-reveal" id="tournaments">
         <div class="sectionhead">
           <div>
             <div class="eyebrow">Choose your battlefield</div>
@@ -158,6 +202,15 @@
       <span>Community esports tournament platform</span>
     </div>
   </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden>
+    <span class="toast-icon" id="toastIcon" aria-hidden="true">✓</span>
+    <span class="toast-copy">
+      <strong id="toastTitle"></strong>
+      <span id="toastMessage"></span>
+    </span>
+    <span class="toast-indicator" aria-hidden="true"></span>
+  </div>
 
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modalbox">

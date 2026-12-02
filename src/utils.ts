@@ -2,6 +2,46 @@ export function $<T extends HTMLElement = HTMLElement>(selector: string): T | nu
   return document.querySelector<T>(selector);
 }
 
+export type ToastKind = 'success' | 'error' | 'info';
+
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let toastExitTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function showToast(message: string, kind: ToastKind = 'success'): void {
+  const toast = $('#toast');
+  const icon = $('#toastIcon');
+  const title = $('#toastTitle');
+  const content = $('#toastMessage');
+  if (!(toast instanceof HTMLDivElement) || !icon || !title || !content) {
+    console.error('The notification element is missing from the page.');
+    return;
+  }
+
+  if (toastTimer) clearTimeout(toastTimer);
+  if (toastExitTimer) clearTimeout(toastExitTimer);
+
+  toast.hidden = false;
+  toast.dataset.kind = kind;
+  toast.setAttribute('aria-live', kind === 'error' ? 'assertive' : 'polite');
+  icon.textContent = kind === 'success' ? '✓' : kind === 'error' ? '!' : 'i';
+  title.textContent = kind === 'success' ? 'All set' : kind === 'error' ? 'Needs attention' : 'Heads up';
+  content.textContent = message;
+  toast.classList.remove('toast-visible', 'toast-exiting');
+  void toast.offsetWidth;
+  toast.classList.add('toast-visible');
+
+  toastTimer = window.setTimeout(() => {
+    toast.classList.remove('toast-visible');
+    toast.classList.add('toast-exiting');
+    toastExitTimer = window.setTimeout(() => {
+      toast.hidden = true;
+      toast.classList.remove('toast-exiting');
+      toastTimer = null;
+      toastExitTimer = null;
+    }, 240);
+  }, 3800);
+}
+
 export function $$<T extends HTMLElement = HTMLElement>(selector: string): T[] {
   return [...document.querySelectorAll<T>(selector)];
 }
@@ -37,9 +77,9 @@ export function setNotice(
   message: string,
   type: '' | 'error' | 'ok' = ''
 ): void {
-  if (el) {
-    el.innerHTML = note(message, type);
-  }
+  if (!el) return;
+  el.innerHTML = note(message, type);
+  showToast(message, type === 'error' ? 'error' : type === 'ok' ? 'success' : 'info');
 }
 
 export function money(value: number | string | undefined): string {

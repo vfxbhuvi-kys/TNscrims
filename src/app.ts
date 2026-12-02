@@ -20,6 +20,7 @@ import {
   note,
   setNotice,
   showModal,
+  showToast,
   withButtonLoading
 } from './utils.js';
 
@@ -31,6 +32,8 @@ let filter: GameFilter = 'All';
 let eventFilter: 'all' | EventType = 'all';
 let activePage: PageName = 'home';
 let myBookingsRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let navigationTransitionTimer: ReturnType<typeof setTimeout> | null = null;
+let scrollRevealObserver: IntersectionObserver | null = null;
 let sessionGeneration = 0;
 let pageRenderGeneration = 0;
 let tournamentLoadError: string | null = null;
@@ -77,6 +80,31 @@ function appErrorMessage(err: unknown): string {
   return getErrorMessage(err);
 }
 
+function validateChannelUrl(value: string, channel: 'YouTube' | 'Instagram'): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new Error(`Enter a valid ${channel} channel URL.`);
+  }
+
+  const allowedHosts =
+    channel === 'YouTube'
+      ? ['youtube.com', 'www.youtube.com', 'youtu.be']
+      : ['instagram.com', 'www.instagram.com'];
+  if (
+    url.protocol !== 'https:' ||
+    !allowedHosts.includes(url.hostname.toLowerCase()) ||
+    url.pathname === '/'
+  ) {
+    throw new Error(`Enter a channel URL from ${channel}.`);
+  }
+  return url.toString();
+}
+
 async function adminCreationErrorMessage(err: unknown): Promise<string> {
   if (typeof err === 'object' && err !== null && 'context' in err && err.context instanceof Response) {
     try {
@@ -117,8 +145,9 @@ async function signOut(): Promise<void> {
   try {
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
+    showToast('You have been signed out.');
   } catch (err) {
-    alert(appErrorMessage(err));
+    showToast(appErrorMessage(err), 'error');
   }
 }
 
@@ -313,9 +342,11 @@ function openAuth(mode: 'login' | 'register' = 'login'): void {
             );
             return;
           }
+          showToast('Your account is ready. Welcome to ScrimBook.');
         } else {
           const { error } = await supabase!.auth.signInWithPassword({ email, password });
           if (error) throw error;
+          showToast('Welcome back to ScrimBook.');
         }
         closeModal();
       } catch (err) {
@@ -468,6 +499,21 @@ function hostLogoMarkup(path: string, hostName: string, className = 'host-logo')
       )}</span>`;
 }
 
+function applicationChannelLink(url: string, label: string): string {
+  return url
+      ? `<br><a class="application-channel-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`
+      : '';
+}
+
+function applicationWhatsAppLink(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  const whatsappNumber = digits.length === 10 ? `91${digits}` : digits;
+  const contact = esc(phone);
+  return whatsappNumber.length >= 8 && whatsappNumber.length <= 15
+      ? `<a class="application-contact-link" href="https://wa.me/${whatsappNumber}" target="_blank" rel="noopener noreferrer">WhatsApp: ${contact}</a>`
+      : `WhatsApp: ${contact}`;
+}
+
 function renderHostDirectory(): void {
   const hostGrid = $('#hostGrid');
   if (!hostGrid) return;
@@ -486,22 +532,19 @@ function renderHostDirectory(): void {
   }
 
   hostGrid.innerHTML = sortedHosts
-    .map((host) => {
-      const eventCount = allTournaments.filter((event) => event.hostId === host.hostId).length;
-      const nextEvent = allTournaments
-        .filter((event) => event.hostId === host.hostId)
-        .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt))[0];
-      return `
-        <button type="button" class="host-card" data-host-id="${esc(host.hostId)}">
+    .map(
+      (host) => `
+        <article class="host-card">
           ${hostLogoMarkup(host.hostLogoPath, host.hostName)}
-          <span class="host-card-copy">
-            <strong>${esc(host.hostName || 'Community host')}</strong>
-            <small>${eventCount} upcoming ${eventCount === 1 ? 'event' : 'events'}</small>
-            <small>Next: ${esc(nextEvent ? dateFmt(nextEvent.startAt) : 'To be announced')}</small>
-          </span>
-        </button>
-      `;
-    })
+          <button
+            type="button"
+            class="primary host-book-button"
+            data-host-id="${esc(host.hostId)}"
+            aria-label="Book scrims with ${esc(host.hostName || 'community host')}"
+          >Book Scrims</button>
+        </article>
+      `
+    )
     .join('');
 }
 
@@ -520,6 +563,8 @@ function openHostDetails(hostId: string): void {
     .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
   const host = hostEvents[0];
   if (!host) return;
+  const scrimCount = hostEvents.filter((event) => event.eventType === 'scrim').length;
+  const tournamentCount = hostEvents.filter((event) => event.eventType === 'tournament').length;
 
   showModal(
     host.hostName || 'Community host',
@@ -532,27 +577,44 @@ function openHostDetails(hostId: string): void {
         </div>
       </div>
       <p>${esc(host.hostAbout || 'This host has not added an organization description yet.')}</p>
-      <h3>Event dates</h3>
-      ${
-        hostEvents.length
-          ? hostEvents
-              .map(
-                (event) => `
-                  <div class="rowitem">
-                    <div>
-                      <strong>${esc(event.title)}</strong>
-                      <div class="muted small">${event.eventType === 'scrim' ? 'Scrim' : 'Tournament'} · ${esc(event.game)}</div>
-                    </div>
-                    <button type="button" class="secondary event-date-button" data-event-date-id="${esc(event.id)}">
-                      ${esc(dateFmt(event.startAt))}
-                    </button>
-                  </div>
-                `
-              )
-              .join('')
-          : '<p class="muted">No upcoming event dates.</p>'
-      }
-    `
+      <div class="host-event-summary" role="group" aria-label="Upcoming event types">
+        <span><strong>${scrimCount}</strong><small>${scrimCount === 1 ? 'Scrim' : 'Scrims'}</small></span>
+        <span><strong>${tournamentCount}</strong><small>${tournamentCount === 1 ? 'Tournament' : 'Tournaments'}</small></span>
+      </div>
+      <h3 class="host-events-title">Upcoming scrims and tournaments</h3>
+      <div class="host-event-list">
+        ${hostEvents
+          .map((event) => {
+            const eventType = event.eventType === 'scrim' ? 'Scrim' : 'Tournament';
+            const slotSummary = `${event.bookedTeams} / ${event.maxTeams} slots booked`;
+            return `
+              <article class="host-event-card">
+                <div class="host-event-top">
+                  <span class="host-event-type">${eventType} · ${esc(event.game)}</span>
+                  <span class="status ${event.status === 'full' ? 'full' : ''}">${esc(event.status)}</span>
+                </div>
+                <h4>${esc(event.title)}</h4>
+                <div class="host-event-meta">
+                  <span>${esc(dateFmt(event.startAt))}</span>
+                  <span>${esc(event.mode || 'Squad')} · ${esc(event.map || 'TBA')}</span>
+                  <span>${slotSummary}</span>
+                </div>
+                <div class="host-event-footer">
+                  <strong>${event.entryFee === 0 ? 'Free entry' : `${money(event.entryFee)} entry`}</strong>
+                  <button
+                    type="button"
+                    class="primary"
+                    data-event-date-id="${esc(event.id)}"
+                    aria-label="View slots for ${esc(event.title)}"
+                  >View slots</button>
+                </div>
+              </article>
+            `;
+          })
+          .join('')}
+      </div>
+    `,
+    true
   );
   const modalBody = $('#modalBody');
   if (modalBody) bindEventDateButtons(modalBody);
@@ -776,6 +838,7 @@ function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): 
         });
         if (error) throw error;
         await loadTournaments();
+        showToast(`Slot ${slotNumber} booked successfully.`);
         await openEventDetails(
           tournament.id,
           `Slot ${slotNumber} booked successfully. Booking ID: ${bookingId}`
@@ -1073,15 +1136,23 @@ function renderHost(): void {
             <p class="muted">
               Apply to publish scrims and tournaments. An administrator must approve your application before you can host.
             </p>
-            <p class="muted small">Application notes and contact details are private. After approval, you can add a separate public host description.</p>
+            <p class="muted small">Your WhatsApp number and channel links are private and visible only to the owner during review. After approval, you can add a separate public host description.</p>
             <form id="hostApply" class="formgrid">
               <div class="field">
                 <label>Display / organization name</label>
                 <input name="hostName" maxlength="50" required>
               </div>
               <div class="field">
-                <label>Contact number</label>
-                <input name="phone" maxlength="20" required>
+                <label>WhatsApp number</label>
+                <input name="phone" maxlength="20" placeholder="+91 98765 43210" required>
+              </div>
+              <div class="field">
+                <label>YouTube channel URL (optional)</label>
+                <input name="youtubeUrl" type="url" maxlength="2048" placeholder="https://youtube.com/@yourchannel">
+              </div>
+              <div class="field">
+                <label>Instagram channel URL (optional)</label>
+                <input name="instagramUrl" type="url" maxlength="2048" placeholder="https://instagram.com/yourchannel">
               </div>
               <div class="field full">
                 <label>About your organization for application review</label>
@@ -1280,6 +1351,11 @@ function renderHost(): void {
             host_name: String(formData.get('hostName') || '').trim(),
             phone: String(formData.get('phone') || '').trim(),
             about: String(formData.get('about') || '').trim(),
+            youtube_url: validateChannelUrl(String(formData.get('youtubeUrl') || ''), 'YouTube'),
+            instagram_url: validateChannelUrl(
+              String(formData.get('instagramUrl') || ''),
+              'Instagram'
+            ),
             status: 'pending'
           });
           if (error) throw error;
@@ -1321,6 +1397,7 @@ async function renderAdmin(
   const root = $('#pageContent');
   const client = supabase;
   if (!root || !client || !isCurrent()) return;
+  if (notice) showToast(notice.message, notice.kind === 'ok' ? 'success' : 'error');
 
   if (!userData || !['admin', 'owner'].includes(userData.role)) {
     if (isCurrent()) root.innerHTML = '<div class="panel">Administrator access only.</div>';
@@ -1599,6 +1676,7 @@ async function renderOwner(successMessage?: string): Promise<void> {
   const root = $('#pageContent');
   const client = supabase;
   if (!root || !client || !isCurrent()) return;
+  if (successMessage) showToast(successMessage);
   if (userData?.role !== 'owner') {
     if (isCurrent()) root.innerHTML = '<div class="panel">Owner access only.</div>';
     return;
@@ -1638,7 +1716,7 @@ async function renderOwner(successMessage?: string): Promise<void> {
           applications.length
             ? applications.map((application) => `
                 <div class="rowitem">
-                  <div><strong>${esc(application.host_name)}</strong><div class="muted small">${esc(application.email)} · ${esc(application.phone)}<br>${esc(application.about)}</div></div>
+                  <div><strong>${esc(application.host_name)}</strong><div class="muted small">${esc(application.email)} · ${applicationWhatsAppLink(application.phone)}<br>${esc(application.about)}${applicationChannelLink(application.youtube_url, 'YouTube channel')}${applicationChannelLink(application.instagram_url, 'Instagram channel')}</div></div>
                   <div class="row-actions">
                     <button type="button" class="primary" data-approve-id="${esc(application.id)}">Approve</button>
                     <button type="button" class="danger" data-reject-id="${esc(application.id)}">Reject</button>
@@ -1704,9 +1782,10 @@ async function renderOwner(successMessage?: string): Promise<void> {
             });
             if (error) throw error;
             if (!isCurrent()) return;
+            showToast('Admin access removed.');
             await renderOwner();
           } catch (err) {
-            if (isCurrent()) alert(appErrorMessage(err));
+            if (isCurrent()) showToast(appErrorMessage(err), 'error');
           }
         });
       };
@@ -1723,53 +1802,139 @@ async function renderCurrentStaffDashboard(isCurrent: ViewGuard): Promise<void> 
 }
 
 function navigate(page: PageName): void {
-  pageRenderGeneration += 1;
-  if (page !== 'mybookings' && myBookingsRefreshTimer) {
-    clearTimeout(myBookingsRefreshTimer);
-    myBookingsRefreshTimer = null;
+  if (navigationTransitionTimer) {
+    window.clearTimeout(navigationTransitionTimer);
+    navigationTransitionTimer = null;
+    $('#homePage')?.classList.remove('page-view-leaving', 'page-view-entering');
+    $('#appPage')?.classList.remove('page-view-leaving', 'page-view-entering');
   }
-  activePage = page;
-  $('#homePage')?.classList.toggle('hidden', page !== 'home');
-  $('#appPage')?.classList.toggle('hidden', page === 'home');
-  $$('[data-page]').forEach((btn) => btn.classList.toggle('active', btn.dataset.page === page));
 
-  if (page === 'home') return;
-
-  if (!currentUser) {
-    const root = $('#pageContent');
-    if (root) {
-      root.innerHTML = `
-        <div class="panel">
-          <h2>Login required</h2>
-          <p class="muted">${
-            page === 'mybookings'
-              ? 'Register or sign in to view your bookings. Reservations are saved to your account and will be here whenever you return.'
-              : 'Sign in to access this section.'
-          }</p>
-          <button type="button" class="primary" id="loginPromptBtn">Login / Register</button>
-        </div>
-      `;
-      const loginPromptBtn = $('#loginPromptBtn');
-      if (loginPromptBtn) loginPromptBtn.onclick = () => openAuth('login');
+  const renderPage = (): void => {
+    pageRenderGeneration += 1;
+    if (page !== 'mybookings' && myBookingsRefreshTimer) {
+      clearTimeout(myBookingsRefreshTimer);
+      myBookingsRefreshTimer = null;
     }
+    activePage = page;
+    $('#homePage')?.classList.toggle('hidden', page !== 'home');
+    $('#appPage')?.classList.toggle('hidden', page === 'home');
+    $$('[data-page]').forEach((btn) => btn.classList.toggle('active', btn.dataset.page === page));
+    window.scrollTo({
+      top: 0,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+    });
+
+    if (page === 'home') return;
+
+    if (!currentUser) {
+      const root = $('#pageContent');
+      if (root) {
+        root.innerHTML = `
+          <div class="panel">
+            <h2>Login required</h2>
+            <p class="muted">${
+              page === 'mybookings'
+                ? 'Register or sign in to view your bookings. Reservations are saved to your account and will be here whenever you return.'
+                : 'Sign in to access this section.'
+            }</p>
+            <button type="button" class="primary" id="loginPromptBtn">Login / Register</button>
+          </div>
+        `;
+        const loginPromptBtn = $('#loginPromptBtn');
+        if (loginPromptBtn) loginPromptBtn.onclick = () => openAuth('login');
+      }
+      return;
+    }
+
+    if (page === 'admin' && (!userData || !['admin', 'owner'].includes(userData.role))) {
+      const root = $('#pageContent');
+      if (root) root.innerHTML = '<div class="panel">Administrator access only.</div>';
+      return;
+    }
+    if (page === 'owner' && userData?.role !== 'owner') {
+      const root = $('#pageContent');
+      if (root) root.innerHTML = '<div class="panel">Owner access only.</div>';
+      return;
+    }
+
+    if (page === 'mybookings') void renderMyBookings();
+    if (page === 'host') renderHost();
+    if (page === 'admin') void renderAdmin();
+    if (page === 'owner') void renderOwner();
+  };
+
+  if (
+    page === activePage ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  ) {
+    renderPage();
     return;
   }
 
-  if (page === 'admin' && (!userData || !['admin', 'owner'].includes(userData.role))) {
-    const root = $('#pageContent');
-    if (root) root.innerHTML = '<div class="panel">Administrator access only.</div>';
-    return;
-  }
-  if (page === 'owner' && userData?.role !== 'owner') {
-    const root = $('#pageContent');
-    if (root) root.innerHTML = '<div class="panel">Owner access only.</div>';
+  const currentView = activePage === 'home' ? $('#homePage') : $('#appPage');
+  if (!currentView || currentView.classList.contains('hidden')) {
+    renderPage();
     return;
   }
 
-  if (page === 'mybookings') void renderMyBookings();
-  if (page === 'host') renderHost();
-  if (page === 'admin') void renderAdmin();
-  if (page === 'owner') void renderOwner();
+  currentView.classList.add('page-view-leaving');
+  navigationTransitionTimer = window.setTimeout(() => {
+    navigationTransitionTimer = null;
+    currentView.classList.remove('page-view-leaving');
+    renderPage();
+    const nextView = page === 'home' ? $('#homePage') : $('#appPage');
+    if (!nextView) return;
+    nextView.classList.add('page-view-entering');
+    nextView.addEventListener(
+      'animationend',
+      (event) => {
+        if (event.target === nextView) nextView.classList.remove('page-view-entering');
+      },
+      { once: true }
+    );
+  }, 160);
+}
+
+function observeScrollReveals(root: ParentNode = document): void {
+  const elements = root.querySelectorAll<HTMLElement>(
+    '.scroll-reveal:not([data-reveal-initialized])'
+  );
+  if (!('IntersectionObserver' in window)) {
+    elements.forEach((element) => element.classList.add('is-visible'));
+    return;
+  }
+
+  if (!scrollRevealObserver) {
+    scrollRevealObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          entry.target.classList.toggle('is-visible', entry.isIntersecting);
+        });
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -24px 0px' }
+    );
+  }
+
+  elements.forEach((element) => {
+    element.dataset.revealInitialized = 'true';
+    scrollRevealObserver?.observe(element);
+  });
+}
+
+function initScrollReveals(): void {
+  observeScrollReveals();
+  const pageContent = $('#pageContent');
+  if (!pageContent) return;
+
+  const observePageSections = (): void => {
+    Array.from(pageContent.children).forEach((child) => {
+      if (child instanceof HTMLElement) child.classList.add('scroll-reveal');
+    });
+    observeScrollReveals(pageContent);
+  };
+
+  new MutationObserver(observePageSections).observe(pageContent, { childList: true });
+  observePageSections();
 }
 
 function bindEvents(): void {
@@ -1932,9 +2097,10 @@ function bindEvents(): void {
           });
           if (error) throw error;
           if (!isCurrent()) return;
+          showToast('Host application approved.');
           await renderCurrentStaffDashboard(isCurrent);
         } catch (err) {
-          if (isCurrent()) alert(appErrorMessage(err));
+          if (isCurrent()) showToast(appErrorMessage(err), 'error');
         }
       });
       return;
@@ -1955,9 +2121,10 @@ function bindEvents(): void {
           });
           if (error) throw error;
           if (!isCurrent()) return;
+          showToast('Host application rejected.', 'info');
           await renderCurrentStaffDashboard(isCurrent);
         } catch (err) {
-          if (isCurrent()) alert(appErrorMessage(err));
+          if (isCurrent()) showToast(appErrorMessage(err), 'error');
         }
       });
       return;
@@ -1978,9 +2145,12 @@ function bindEvents(): void {
           });
           if (error) throw error;
           if (!isCurrent()) return;
+          showToast(
+            paymentStatus === 'paid' ? 'Payment marked as paid.' : 'Payment marked as unpaid.'
+          );
           await renderAdmin();
         } catch (err) {
-          if (isCurrent()) alert(appErrorMessage(err));
+          if (isCurrent()) showToast(appErrorMessage(err), 'error');
         }
       });
       return;
@@ -2001,10 +2171,11 @@ function bindEvents(): void {
           });
           if (error) throw error;
           if (!isCurrent()) return;
+          showToast('Tournament closed.');
           await renderAdmin();
           await loadTournaments();
         } catch (err) {
-          if (isCurrent()) alert(appErrorMessage(err));
+          if (isCurrent()) showToast(appErrorMessage(err), 'error');
         }
       });
       return;
@@ -2024,10 +2195,11 @@ function bindEvents(): void {
           });
           if (error) throw error;
           if (!isCurrent()) return;
+          showToast('Tournament reopened.');
           await renderAdmin();
           await loadTournaments();
         } catch (err) {
-          if (isCurrent()) alert(appErrorMessage(err));
+          if (isCurrent()) showToast(appErrorMessage(err), 'error');
         }
       });
     }
@@ -2136,4 +2308,5 @@ const yearEl = $('#year');
 if (yearEl) yearEl.textContent = String(new Date().getFullYear());
 initIntro();
 bindEvents();
+initScrollReveals();
 initSupabase();

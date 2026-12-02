@@ -70,6 +70,8 @@ export interface HostApplication {
   hostName: string;
   phone: string;
   about: string;
+  youtubeUrl: string;
+  instagramUrl: string;
   status: 'pending' | 'approved' | 'rejected';
   createdAt: string;
   reviewedAt: string | null;
@@ -96,6 +98,8 @@ type HostApplicationRow = {
   host_name: string;
   phone: string;
   about: string;
+  youtube_url: string;
+  instagram_url: string;
   status: 'pending' | 'approved' | 'rejected';
   created_at: string;
   reviewed_at: string | null;
