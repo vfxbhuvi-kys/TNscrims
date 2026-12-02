@@ -4462,14 +4462,17 @@ body {
 .game-art {
   position: absolute;
   z-index: 0;
-  top: 0;
-  right: -2%;
-  width: 72%;
-  height: 100%;
+  top: 50%;
+  right: 3%;
+  width: 46%;
+  max-width: 230px;
+  height: auto;
+  aspect-ratio: 1;
   object-fit: cover;
-  object-position: right center;
+  object-position: center;
   pointer-events: none;
   transition: transform 450ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform: translateY(-50%);
 }
 
 .game-tile::before {
@@ -4498,13 +4501,13 @@ body {
 
 .game-tile:hover .game-art,
 .game-tile:focus-visible .game-art {
-  transform: scale(1.055);
+  transform: translateY(-50%) scale(1.055);
 }
 
 @media (max-width: 580px) {
   .game-art {
-    right: -5%;
-    width: 76%;
+    width: 48%;
+    max-width: 180px;
   }
 }
 
