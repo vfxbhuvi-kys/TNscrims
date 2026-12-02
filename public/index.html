@@ -26,11 +26,15 @@
       </div>
       <nav class="navlinks bottomnav" id="navlinks" aria-label="Primary navigation">
         <button type="button" class="active" data-page="home" aria-label="Home"><i aria-hidden="true">⌂</i><span>Home</span></button>
-        <button type="button" data-page="host" aria-label="Host"><i aria-hidden="true">＋</i><span>Host</span></button>
         <button type="button" data-page="mybookings" aria-label="Bookings"><i aria-hidden="true">▤</i><span>Bookings</span></button>
         <button type="button" data-page="admin" id="adminNav" class="hidden" aria-label="Admin"><i aria-hidden="true">⚙</i><span>Admin</span></button>
         <button type="button" data-page="owner" id="ownerNav" class="hidden" aria-label="Owner"><i aria-hidden="true">♛</i><span>Owner</span></button>
       </nav>
+      <div class="nav-actions">
+        <span id="userLabel" class="muted small"></span>
+        <button type="button" class="primary" id="hostCta"><span class="host-cta-symbol" aria-hidden="true">✦</span><span>Host a scrim</span></button>
+        <button type="button" class="secondary mobilemenu" id="menuBtn" aria-label="Open menu">☰</button>
+      </div>
       <div class="account-menu-wrap" id="accountMenuWrap">
         <button
           type="button"
@@ -55,11 +59,6 @@
           <button type="button" class="account-menu-item hidden" id="profileOwner">Owner dashboard</button>
           <button type="button" class="account-menu-item logout" id="profileLogout">Log out</button>
         </div>
-      </div>
-      <div class="nav-actions">
-        <span id="userLabel" class="muted small"></span>
-        <button type="button" class="primary" id="hostCta">Host a scrim</button>
-        <button type="button" class="secondary mobilemenu" id="menuBtn" aria-label="Open menu">☰</button>
       </div>
     </div>
   </header>
