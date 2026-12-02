@@ -12,6 +12,7 @@
 </head>
 <body>
   <div id="intro" role="dialog" aria-modal="true" aria-label="Welcome to TN Scrims">
+    <canvas class="intro-particles" id="introParticles" aria-hidden="true"></canvas>
     <div class="intro-inner">
       <img class="intro-logo" src="./images/scrims-logo-mark.webp" alt="TN Scrims">
       <button class="intro-start" id="introStart" type="button">GET STARTED</button>
@@ -19,8 +20,8 @@
   </div>
   <header class="top">
     <div class="wrap nav">
-      <div>
-        <div class="brand"><img src="./images/scrims-logo.jpeg" alt="TN Scrims"></div>
+      <div class="brand-wrap">
+        <div class="brand"><img src="./images/scrims-logo.jpeg" alt="TN Scrims"><span class="brand-wordmark">ScrimBook</span></div>
         <div class="location">ScrimBook, all Tamil Nadu <span>›</span></div>
       </div>
       <div class="account-menu-wrap" id="accountMenuWrap">
@@ -55,13 +56,12 @@
       </div>
     </div>
   </header>
-
   <nav class="navlinks bottomnav" id="navlinks" aria-label="Primary navigation">
-    <button type="button" class="active" data-page="home"><i>🏠</i><span>Home</span></button>
-    <button type="button" data-page="host"><i>🎯</i><span>Host</span></button>
-    <button type="button" data-page="mybookings"><i>🎟️</i><span>Bookings</span></button>
-    <button type="button" data-page="admin" id="adminNav" class="hidden"><i>🔐</i><span>Admin</span></button>
-    <button type="button" data-page="owner" id="ownerNav" class="hidden"><i>👑</i><span>Owner</span></button>
+    <button type="button" class="active" data-page="home"><i>⌂</i><span>Home</span></button>
+    <button type="button" data-page="host"><i>＋</i><span>Host</span></button>
+    <button type="button" data-page="mybookings"><i>▤</i><span>Bookings</span></button>
+    <button type="button" data-page="admin" id="adminNav" class="hidden"><i>⚙</i><span>Admin</span></button>
+    <button type="button" data-page="owner" id="ownerNav" class="hidden"><i>♛</i><span>Owner</span></button>
   </nav>
 
   <main id="homePage">
@@ -223,5 +223,6 @@
   </div>
 
   <script type="module" src="./js/app.js"></script>
+  <script src="./js/intro-particles.js"></script>
 </body>
 </html>
