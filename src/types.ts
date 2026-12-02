@@ -77,6 +77,12 @@ export interface HostApplication {
   reviewedAt: string | null;
 }
 
+export interface HostPublicProfile {
+  hostId: string;
+  youtubeUrl: string;
+  instagramUrl: string;
+}
+
 type NoWrite = { [key: string]: never };
 
 type ProfileRow = {
@@ -103,6 +109,30 @@ type HostApplicationRow = {
   status: 'pending' | 'approved' | 'rejected';
   created_at: string;
   reviewed_at: string | null;
+};
+
+type HostPublicProfileRow = {
+  host_id: string;
+  youtube_url: string;
+  instagram_url: string;
+};
+
+type HostRatingRow = {
+  host_id: string;
+  player_id: string;
+  rating: number;
+  created_at: string;
+};
+
+type HostRatingSummaryRow = {
+  host_id: string;
+  average_rating: number;
+  rating_count: number;
+};
+
+type HostRatingStatusRow = {
+  has_rated: boolean;
+  can_rate: boolean;
 };
 
 type TournamentRow = {
@@ -183,6 +213,18 @@ export interface Database {
         Update: never;
         Relationships: [];
       };
+      host_public_profiles: {
+        Row: HostPublicProfileRow;
+        Insert: HostPublicProfileRow;
+        Update: { youtube_url?: string; instagram_url?: string };
+        Relationships: [];
+      };
+      host_ratings: {
+        Row: HostRatingRow;
+        Insert: NoWrite;
+        Update: NoWrite;
+        Relationships: [];
+      };
       tournaments: {
         Row: TournamentRow;
         Insert: NoWrite;
@@ -208,7 +250,12 @@ export interface Database {
         Relationships: [];
       };
     };
-    Views: { [_ in never]: never };
+    Views: {
+      host_rating_summaries: {
+        Row: HostRatingSummaryRow;
+        Relationships: [];
+      };
+    };
     Functions: {
       create_booking: {
         Args: { p_tournament_id: string; p_team_name: string; p_game_id: string };
@@ -285,6 +332,14 @@ export interface Database {
       };
       set_host_profile: {
         Args: { p_host_about: string; p_host_logo_path: string };
+        Returns: undefined;
+      };
+      get_host_rating_status: {
+        Args: { p_host_id: string };
+        Returns: HostRatingStatusRow[];
+      };
+      submit_host_rating: {
+        Args: { p_host_id: string; p_rating: number };
         Returns: undefined;
       };
       get_event_slots: {

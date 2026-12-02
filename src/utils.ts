@@ -100,19 +100,26 @@ export function dateFmt(value: string | Date | null | undefined): string {
   }
 }
 
-export function showModal(title: string, html: string, wide = false): void {
+export function showModal(
+  title: string,
+  html: string,
+  wide = false,
+  variant: 'auth' | null = null
+): void {
   const modalTitle = $('#modalTitle');
   const modalBody = $('#modalBody');
   const modal = $('#modal');
   if (modalTitle) modalTitle.textContent = title;
   if (modalBody) modalBody.innerHTML = html;
-  modal?.querySelector('.modalbox')?.classList.toggle('modalbox-wide', wide);
+  const modalBox = modal?.querySelector('.modalbox');
+  modalBox?.classList.toggle('modalbox-wide', wide);
+  modalBox?.classList.toggle('auth-modalbox', variant === 'auth');
   if (modal) modal.classList.remove('hidden');
 }
 
 export function closeModal(): void {
   const modal = $('#modal');
-  modal?.querySelector('.modalbox')?.classList.remove('modalbox-wide');
+  modal?.querySelector('.modalbox')?.classList.remove('modalbox-wide', 'auth-modalbox');
   if (modal) modal.classList.add('hidden');
 }
 

@@ -5,6 +5,7 @@ import type {
   EventSlot,
   EventType,
   GameFilter,
+  HostPublicProfile,
   PageName,
   Tournament,
   UserProfile
@@ -38,6 +39,8 @@ let sessionGeneration = 0;
 let pageRenderGeneration = 0;
 let tournamentLoadError: string | null = null;
 let pendingSlotBooking: { tournament: Tournament; slotNumber: number } | null = null;
+let hostDetailsRequestGeneration = 0;
+let hostLinksEditorGeneration = 0;
 
 const PAYMENT_QR_BUCKET = 'payment-qr';
 const PAYMENT_QR_MAX_BYTES = 5 * 1024 * 1024;
@@ -51,6 +54,8 @@ type ViewGuard = () => boolean;
 
 function dismissModal(): void {
   if ($('#authForm')) pendingSlotBooking = null;
+  hostDetailsRequestGeneration += 1;
+  hostLinksEditorGeneration += 1;
   closeModal();
 }
 
@@ -287,7 +292,9 @@ function openAuth(mode: 'login' | 'register' = 'login'): void {
           : ''
       }
       <p class="muted small">New accounts may need to confirm their email before signing in.</p>
-    `
+    `,
+    false,
+    'auth'
   );
 
   $$<HTMLButtonElement>('[data-auth-mode]').forEach((btn) => {
@@ -511,6 +518,12 @@ function applicationChannelLink(url: string, label: string): string {
       : '';
 }
 
+function publicChannelLinkMarkup(url: string, channel: 'YouTube' | 'Instagram'): string {
+  if (!url) return '';
+  const validUrl = validateChannelUrl(url, channel);
+  return `<a class="host-social-link" href="${esc(validUrl)}" target="_blank" rel="noopener noreferrer">${channel} <span aria-hidden="true">↗</span></a>`;
+}
+
 function applicationWhatsAppLink(phone: string): string {
   const digits = phone.replace(/\D/g, '');
   const whatsappNumber = digits.length === 10 ? `91${digits}` : digits;
@@ -563,67 +576,339 @@ function bindEventDateButtons(root: ParentNode): void {
   });
 }
 
-function openHostDetails(hostId: string): void {
+async function openHostDetails(hostId: string): Promise<void> {
   const hostEvents = allTournaments
     .filter((event) => event.hostId === hostId)
     .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
   const host = hostEvents[0];
   if (!host) return;
+  const requestGeneration = ++hostDetailsRequestGeneration;
+  const requestSessionGeneration = sessionGeneration;
+  const viewerId = currentUser?.id || null;
   const scrimCount = hostEvents.filter((event) => event.eventType === 'scrim').length;
   const tournamentCount = hostEvents.filter((event) => event.eventType === 'tournament').length;
+  const client = supabase;
 
-  showModal(
-    host.hostName || 'Community host',
-    `
-      <div class="host-detail-head">
-        ${hostLogoMarkup(host.hostLogoPath, host.hostName)}
-        <div>
-          <strong>${esc(host.hostName || 'Community host')}</strong>
-          <div class="muted small">${hostEvents.length} upcoming ${hostEvents.length === 1 ? 'event' : 'events'}</div>
+  showModal(host.hostName || 'Community host', '<div class="panel">Loading host profile…</div>', true);
+  if (!client) {
+    showModal('Host profile unavailable', note('Supabase is not configured.', 'error'), true);
+    return;
+  }
+
+  try {
+    let publicLinks: HostPublicProfile = {
+      hostId,
+      youtubeUrl: '',
+      instagramUrl: ''
+    };
+    let ratingCount = 0;
+    let averageRating = 0;
+    let linksUnavailable = false;
+    let ratingsUnavailable = false;
+    let ratingStatusUnavailable = false;
+    const profileLoadErrors: string[] = [];
+
+    const [linksResult, ratingResult] = await Promise.all([
+      client
+        .from('host_public_profiles')
+        .select('host_id,youtube_url,instagram_url')
+        .eq('host_id', hostId)
+        .maybeSingle(),
+      client
+        .from('host_rating_summaries')
+        .select('host_id,average_rating,rating_count')
+        .eq('host_id', hostId)
+        .maybeSingle()
+    ]);
+    if (linksResult.error) {
+      linksUnavailable = true;
+      profileLoadErrors.push(appErrorMessage(linksResult.error));
+      console.error('Failed to load public host links:', linksResult.error);
+    } else if (linksResult.data) {
+      publicLinks = {
+        hostId: linksResult.data.host_id,
+        youtubeUrl: linksResult.data.youtube_url,
+        instagramUrl: linksResult.data.instagram_url
+      };
+    }
+
+    if (ratingResult.error) {
+      ratingsUnavailable = true;
+      ratingStatusUnavailable = true;
+      profileLoadErrors.push(appErrorMessage(ratingResult.error));
+      console.error('Failed to load host rating summary:', ratingResult.error);
+    } else if (ratingResult.data) {
+      ratingCount = ratingResult.data.rating_count;
+      averageRating = ratingResult.data.average_rating;
+    }
+
+    let ratingStatus: { has_rated: boolean; can_rate: boolean } | null = null;
+    if (viewerId && viewerId !== hostId) {
+      const { data, error } = await client.rpc('get_host_rating_status', { p_host_id: hostId });
+      if (error) {
+        ratingStatusUnavailable = true;
+        profileLoadErrors.push(appErrorMessage(error));
+        console.error('Failed to load host rating eligibility:', error);
+      } else {
+        ratingStatus = data[0] || null;
+        ratingStatusUnavailable = !ratingStatus;
+      }
+    }
+
+    if (
+      requestGeneration !== hostDetailsRequestGeneration ||
+      requestSessionGeneration !== sessionGeneration ||
+      $('#modal')?.classList.contains('hidden')
+    ) {
+      return;
+    }
+
+    const ratingStars = ratingsUnavailable
+      ? '<span class="host-rating-empty">Rating details unavailable</span>'
+      : ratingCount
+        ? `<div class="host-rating-stars" role="img" aria-label="${averageRating.toFixed(1)} out of 5 from ${ratingCount} verified bookings">
+          ${Array.from({ length: 5 }, (_, index) =>
+            `<span class="${index < Math.round(averageRating) ? 'is-filled' : ''}">★</span>`
+          ).join('')}
+        </div>`
+        : '<span class="host-rating-empty">No ratings yet</span>';
+    const socialLinks = [
+      publicChannelLinkMarkup(publicLinks.youtubeUrl, 'YouTube'),
+      publicChannelLinkMarkup(publicLinks.instagramUrl, 'Instagram')
+    ].filter(Boolean);
+    let ratingAction = '';
+    if (!viewerId) {
+      ratingAction =
+        '<p class="muted small">Sign in after a booking for a past event to rate this host.</p>';
+    } else if (viewerId !== hostId) {
+      if (ratingStatusUnavailable) {
+        ratingAction = '<p class="muted small">Rating eligibility is currently unavailable.</p>';
+      } else if (ratingStatus?.has_rated) {
+        ratingAction = '<p class="muted small">You have rated this host.</p>';
+      } else if (ratingStatus?.can_rate) {
+        ratingAction = `<form id="hostRatingForm" class="host-rating-form">
+          <fieldset class="host-rating-fieldset">
+            <legend>Rate your experience</legend>
+            <div class="host-rating-options">
+              ${[1, 2, 3, 4, 5]
+                .map(
+                  (rating) => `
+                    <label class="host-rating-choice">
+                      <input type="radio" name="rating" value="${rating}" aria-label="${rating} ${rating === 1 ? 'star' : 'stars'}" required>
+                      <span aria-hidden="true">★</span>
+                    </label>
+                  `
+                )
+                .join('')}
+            </div>
+          </fieldset>
+          <div id="hostRatingError"></div>
+          <button type="submit" class="secondary">Submit rating</button>
+        </form>`;
+      } else {
+        ratingAction =
+          '<p class="muted small">A booking for a past, non-cancelled event is required to rate this host.</p>';
+      }
+    }
+
+    showModal(
+      host.hostName || 'Community host',
+      `
+        <section class="host-profile-panel">
+          <div class="host-detail-head">
+            ${hostLogoMarkup(host.hostLogoPath, host.hostName, 'host-logo host-profile-avatar')}
+            <div class="host-profile-identity">
+              <span class="host-profile-badge">Community host</span>
+              <strong>${esc(host.hostName || 'Community host')}</strong>
+              <div class="muted small">${hostEvents.length} upcoming ${hostEvents.length === 1 ? 'event' : 'events'}</div>
+            </div>
+          </div>
+          <p>${esc(host.hostAbout || 'This host has not added an organization description yet.')}</p>
+          <div class="host-profile-meta">
+            <div class="host-profile-rating">
+              <span class="eyebrow">Player rating</span>
+              <div class="host-rating-display">
+                ${ratingStars}
+                ${ratingCount && !ratingsUnavailable ? `<strong>${averageRating.toFixed(1)}</strong>` : ''}
+              </div>
+              <small class="muted">${
+                ratingsUnavailable
+                  ? 'Unable to load current ratings.'
+                  : `${ratingCount} verified ${ratingCount === 1 ? 'booking' : 'bookings'}`
+              }</small>
+              ${ratingAction}
+            </div>
+            <div class="host-profile-socials">
+              <span class="eyebrow">Follow host</span>
+              <div class="host-social-links">
+                ${
+                  socialLinks.length
+                    ? socialLinks.join('')
+                    : `<span class="muted small">${
+                        linksUnavailable ? 'Public links are currently unavailable.' : 'No public links added yet.'
+                      }</span>`
+                }
+              </div>
+            </div>
+          </div>
+        </section>
+        ${profileLoadErrors.length ? note(profileLoadErrors.join(' '), 'error') : ''}
+        <div class="host-event-summary" role="group" aria-label="Upcoming event types">
+          <span><strong>${scrimCount}</strong><small>${scrimCount === 1 ? 'Scrim' : 'Scrims'}</small></span>
+          <span><strong>${tournamentCount}</strong><small>${tournamentCount === 1 ? 'Tournament' : 'Tournaments'}</small></span>
         </div>
-      </div>
-      <p>${esc(host.hostAbout || 'This host has not added an organization description yet.')}</p>
-      <div class="host-event-summary" role="group" aria-label="Upcoming event types">
-        <span><strong>${scrimCount}</strong><small>${scrimCount === 1 ? 'Scrim' : 'Scrims'}</small></span>
-        <span><strong>${tournamentCount}</strong><small>${tournamentCount === 1 ? 'Tournament' : 'Tournaments'}</small></span>
-      </div>
-      <h3 class="host-events-title">Upcoming scrims and tournaments</h3>
-      <div class="host-event-list">
-        ${hostEvents
-          .map((event) => {
-            const eventType = event.eventType === 'scrim' ? 'Scrim' : 'Tournament';
-            const slotSummary = `${event.bookedTeams} / ${event.maxTeams} slots booked`;
-            return `
-              <article class="host-event-card">
-                <div class="host-event-top">
-                  <span class="host-event-type">${eventType} · ${esc(event.game)}</span>
-                  <span class="status ${event.status === 'full' ? 'full' : ''}">${esc(event.status)}</span>
-                </div>
-                <h4>${esc(event.title)}</h4>
-                <div class="host-event-meta">
-                  <span>${esc(dateFmt(event.startAt))}</span>
-                  <span>${esc(event.mode || 'Squad')} · ${esc(event.map || 'TBA')}</span>
-                  <span>${slotSummary}</span>
-                </div>
-                <div class="host-event-footer">
-                  <strong>${event.entryFee === 0 ? 'Free entry' : `${money(event.entryFee)} entry`}</strong>
-                  <button
-                    type="button"
-                    class="primary"
-                    data-event-date-id="${esc(event.id)}"
-                    aria-label="View slots for ${esc(event.title)}"
-                  >View slots</button>
-                </div>
-              </article>
-            `;
-          })
-          .join('')}
-      </div>
-    `,
-    true
-  );
-  const modalBody = $('#modalBody');
-  if (modalBody) bindEventDateButtons(modalBody);
+        <h3 class="host-events-title">Upcoming scrims and tournaments</h3>
+        <div class="host-event-list">
+          ${hostEvents
+            .map((event) => {
+              const eventType = event.eventType === 'scrim' ? 'Scrim' : 'Tournament';
+              const slotSummary = `${event.bookedTeams} / ${event.maxTeams} slots booked`;
+              return `
+                <article class="host-event-card">
+                  <div class="host-event-top">
+                    <span class="host-event-type">${eventType} · ${esc(event.game)}</span>
+                    <span class="status ${event.status === 'full' ? 'full' : ''}">${esc(event.status)}</span>
+                  </div>
+                  <h4>${esc(event.title)}</h4>
+                  <div class="host-event-meta">
+                    <span>${esc(dateFmt(event.startAt))}</span>
+                    <span>${esc(event.mode || 'Squad')} · ${esc(event.map || 'TBA')}</span>
+                    <span>${slotSummary}</span>
+                  </div>
+                  <div class="host-event-footer">
+                    <strong>${event.entryFee === 0 ? 'Free entry' : `${money(event.entryFee)} entry`}</strong>
+                    <button
+                      type="button"
+                      class="primary"
+                      data-event-date-id="${esc(event.id)}"
+                      aria-label="View slots for ${esc(event.title)}"
+                    >View slots</button>
+                  </div>
+                </article>
+              `;
+            })
+            .join('')}
+        </div>
+      `,
+      true
+    );
+
+    const modalBody = $('#modalBody');
+    if (modalBody) bindEventDateButtons(modalBody);
+    const ratingForm = $<HTMLFormElement>('#hostRatingForm');
+    ratingForm?.querySelectorAll<HTMLInputElement>('input[name="rating"]').forEach((input) => {
+      input.addEventListener('change', () => {
+        const selectedRating = Number(input.value);
+        ratingForm.querySelectorAll('.host-rating-choice').forEach((choice, index) => {
+          choice.classList.toggle('is-selected', index < selectedRating);
+        });
+      });
+    });
+    ratingForm?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const submitButton = ratingForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+      const rating = Number(new FormData(ratingForm).get('rating'));
+      await withButtonLoading(submitButton, 'Submitting...', async () => {
+        try {
+          const { error } = await client.rpc('submit_host_rating', {
+            p_host_id: hostId,
+            p_rating: rating
+          });
+          if (error) throw error;
+          showToast('Thanks for rating this host.');
+          void openHostDetails(hostId);
+        } catch (err) {
+          setNotice($('#hostRatingError'), appErrorMessage(err), 'error');
+        }
+      });
+    });
+  } catch (err) {
+    if (
+      requestGeneration === hostDetailsRequestGeneration &&
+      !$('#modal')?.classList.contains('hidden')
+    ) {
+      showModal('Host profile unavailable', note(appErrorMessage(err), 'error'), true);
+    }
+  }
+}
+
+async function openHostPublicLinksEditor(): Promise<void> {
+  const account = currentUser;
+  const client = supabase;
+  if (!account || !client) return;
+
+  const requestGeneration = ++hostLinksEditorGeneration;
+  showModal('Public social links', '<div class="panel">Loading public profile…</div>');
+  try {
+    const { data, error } = await client
+      .from('host_public_profiles')
+      .select('host_id,youtube_url,instagram_url')
+      .eq('host_id', account.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (
+      requestGeneration !== hostLinksEditorGeneration ||
+      currentUser?.id !== account.id ||
+      $('#modal')?.classList.contains('hidden')
+    ) {
+      return;
+    }
+
+    showModal(
+      'Public social links',
+      `
+        <p class="muted">These optional links appear on your public host profile. Links submitted with your host application remain private.</p>
+        <form id="hostPublicLinksForm">
+          <div class="field">
+            <label for="hostYoutubeUrl">YouTube channel URL</label>
+            <input id="hostYoutubeUrl" name="youtubeUrl" type="url" maxlength="2048" placeholder="https://youtube.com/@yourchannel" value="${esc(data?.youtube_url || '')}">
+          </div>
+          <div class="field" style="margin-top:12px">
+            <label for="hostInstagramUrl">Instagram channel URL</label>
+            <input id="hostInstagramUrl" name="instagramUrl" type="url" maxlength="2048" placeholder="https://instagram.com/yourchannel" value="${esc(data?.instagram_url || '')}">
+          </div>
+          <div id="hostPublicLinksError"></div>
+          <button type="submit" class="primary" style="width:100%;margin-top:16px">Save public links</button>
+        </form>
+      `
+    );
+
+    const form = $<HTMLFormElement>('#hostPublicLinksForm');
+    form?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const submitButton = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      const values = new FormData(form);
+      await withButtonLoading(submitButton, 'Saving...', async () => {
+        try {
+          const youtubeUrl = validateChannelUrl(String(values.get('youtubeUrl') || ''), 'YouTube');
+          const instagramUrl = validateChannelUrl(
+            String(values.get('instagramUrl') || ''),
+            'Instagram'
+          );
+          const { error: saveError } = await client.from('host_public_profiles').upsert(
+            {
+              host_id: account.id,
+              youtube_url: youtubeUrl,
+              instagram_url: instagramUrl
+            },
+            { onConflict: 'host_id' }
+          );
+          if (saveError) throw saveError;
+          showToast('Public host links updated.');
+          closeModal();
+        } catch (err) {
+          setNotice($('#hostPublicLinksError'), appErrorMessage(err), 'error');
+        }
+      });
+    });
+  } catch (err) {
+    if (
+      requestGeneration === hostLinksEditorGeneration &&
+      !$('#modal')?.classList.contains('hidden')
+    ) {
+      showModal('Public social links unavailable', note(appErrorMessage(err), 'error'));
+    }
+  }
 }
 
 function renderTournaments(): void {
@@ -1029,6 +1314,10 @@ function renderHost(): void {
                 <button type="submit" class="secondary">Save host profile</button>
               </div>
             </form>
+            <div class="host-profile-links-action">
+              <p class="muted small">Choose which social links are shown publicly on your host profile.</p>
+              <button type="button" class="secondary" id="editHostPublicLinks">Manage public social links</button>
+            </div>
           </div>
           <div class="panel" style="margin-top:16px">
             <h3>Create an event</h3>
@@ -1143,7 +1432,7 @@ function renderHost(): void {
             <p class="muted">
               Apply to publish scrims and tournaments. An administrator must approve your application before you can host.
             </p>
-            <p class="muted small">Your WhatsApp number and channel links are private and visible only to the owner during review. After approval, you can add a separate public host description.</p>
+            <p class="muted small">Your WhatsApp number and the channel links submitted here are private and visible only to the owner during review. If approved, you can separately choose links to show on your public profile.</p>
             <form id="hostApply" class="formgrid">
               <div class="field">
                 <label>Display / organization name</label>
@@ -1178,6 +1467,9 @@ function renderHost(): void {
   if (approved) {
     const profileForm = $<HTMLFormElement>('#hostProfileForm');
     const form = $<HTMLFormElement>('#createTournament');
+  $('#editHostPublicLinks')?.addEventListener('click', () => {
+    void openHostPublicLinksEditor();
+  });
   if (!profileForm || !form) return;
 
   profileForm.onsubmit = async (event) => {
@@ -2066,14 +2358,14 @@ function bindEvents(): void {
 
   $('#hostGrid')?.addEventListener('click', (event) => {
     const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-host-id]');
-    if (button?.dataset.hostId) openHostDetails(button.dataset.hostId);
+    if (button?.dataset.hostId) void openHostDetails(button.dataset.hostId);
   });
 
   $('#tournamentGrid')?.addEventListener('click', (event) => {
     const target = event.target as HTMLElement | null;
     const hostButton = target?.closest<HTMLButtonElement>('[data-host-id]');
     if (hostButton?.dataset.hostId) {
-      openHostDetails(hostButton.dataset.hostId);
+      void openHostDetails(hostButton.dataset.hostId);
       return;
     }
     const dateButton = target?.closest<HTMLButtonElement>('[data-event-date-id]');

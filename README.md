@@ -22,7 +22,7 @@ No payment gateway is connected. Payment status is updated manually by admins; b
 The browser client is configured at build time with `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Use a separate nonproduction Supabase project for local and staging builds, and the production project only for production builds. Publishable keys are intended for browser use; never put a `service_role` key in the website or commit one to source control.
 
 1. In the Supabase Dashboard, keep **Authentication → Providers → Email → Confirm email** enabled so users must verify their email address. Configure custom SMTP for production confirmation and password-reset emails. Under **Authentication → URL Configuration**, set the Site URL to your deployed site and add its URL to the redirect allow list.
-2. Open **SQL Editor** and run the SQL files in `supabase/migrations` in filename order. This creates the tables, signup profile trigger, RLS policies, and secure database functions. The host-application channel fields are added by `20261202025918_add_host_application_channel_links.sql`; apply it before deploying a frontend that submits those fields.
+2. Open **SQL Editor** and run the SQL files in `supabase/migrations` in filename order. This creates the tables, signup profile trigger, RLS policies, and secure database functions. The host-application channel fields are added by `20261202025918_add_host_application_channel_links.sql`. Public host social links and booking-based ratings are added by `20261202061143_host_public_profiles_and_ratings.sql`; apply migrations before deploying a frontend that depends on the new fields or functions.
 3. Register the account that should own the site, then promote that account from the SQL Editor. Replace the email with the exact owner email:
 
    ```sql
@@ -55,6 +55,8 @@ Users must register in Supabase. Existing Firebase accounts, passwords, and book
 
 - `profiles` — account display name, role, and host branding, created by an Auth trigger.
 - `host_applications` — player host applications and review status, including private WhatsApp and optional YouTube/Instagram contact links visible only to the applicant and owner.
+- `host_public_profiles` — optional YouTube and Instagram links that approved hosts explicitly choose to make public; application links are not copied into this table.
+- `host_ratings` and `host_rating_summaries` — one public star rating per player per host, allowed after a confirmed booking for a past, non-cancelled event; reviewer identities are not publicly readable.
 - `tournaments` — scrim/tournament details, host branding snapshots, poster paths, status, and capacity.
 - `bookings` — confirmed reservations with numbered slots and private player details.
 - `tournament_operations` — private payment instructions and QR image paths, readable by staff and bookers of paid tournaments.
@@ -66,5 +68,6 @@ Public users can read open/full event listings and a safe slot-availability view
 ## Current limitations
 
 - Payments are not processed or verified automatically. Admins must verify payment externally before marking bookings paid.
+- Host ratings verify a booking for an event whose start time has passed, but the app does not track attendance.
 - Configure rate limits and abuse protection in Supabase before public launch.
 - Test account roles, RLS, and concurrent booking behavior before accepting real users or payments.
