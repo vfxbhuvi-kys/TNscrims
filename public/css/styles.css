@@ -4457,35 +4457,45 @@ body {
 
 .game-tile {
   isolation: isolate;
-  min-height: 0;
-  aspect-ratio: 4 / 5;
+  min-height: 230px;
   overflow: hidden;
-  padding: 28px;
-  border: 0;
-  border-radius: 24px;
-  color: #fff;
-  background-color: #171717;
+  padding: 24px;
+  border: 1px solid #eae6f0;
+  border-radius: 17px;
+  color: var(--ink);
+  box-shadow: 0 8px 25px rgba(42, 31, 70, 0.035);
+}
+
+.game-tile.pubg {
+  background:
+    radial-gradient(circle at 85% 22%, rgba(255, 219, 152, 0.52), transparent 28%),
+    linear-gradient(135deg, #fffdfa, #fbf5eb);
+}
+
+.game-tile.freefire {
+  background:
+    radial-gradient(circle at 85% 22%, rgba(255, 190, 204, 0.45), transparent 28%),
+    linear-gradient(135deg, #fffafb, #fff0f2);
 }
 
 .game-art {
   position: absolute;
   z-index: 0;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  top: 50%;
+  right: 24px;
+  width: min(45%, 180px);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  object-fit: contain;
   object-position: center;
   pointer-events: none;
   transition: transform 450ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform: translateY(-50%);
 }
 
-.game-tile::before {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(7, 10, 15, 0.02) 22%, rgba(7, 10, 15, 0.16) 49%, rgba(7, 10, 15, 0.88) 100%);
-  content: "";
-  pointer-events: none;
+.game-badge {
+  color: var(--mute);
 }
 
 .game-badge,
@@ -4496,31 +4506,48 @@ body {
   z-index: 2;
 }
 
-.game-badge {
-  color: rgba(255, 255, 255, 0.82);
-}
-
 .game-name {
   max-width: 90%;
-  color: #fff;
-  font-size: clamp(28px, 3vw, 40px);
-  line-height: 1.05;
+  color: var(--ink);
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -0.045em;
 }
 
 .game-count {
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 16px;
+  color: var(--mute);
+  font-size: 13px;
 }
 
 .game-open {
-  margin-top: 20px;
-  padding: 12px 20px;
-  font-size: 16px;
+  margin-top: 10px;
+  padding: 9px 13px;
+  font-size: 11px;
 }
 
 .game-tile:hover .game-art,
 .game-tile:focus-visible .game-art {
-  transform: scale(1.055);
+  transform: translateY(-50%) scale(1.055);
+}
+
+@media (max-width: 580px) {
+  .game-art {
+    right: 14px;
+    width: min(38%, 112px);
+  }
+
+  .game-name,
+  .game-count {
+    max-width: 58%;
+  }
+
+  .game-name {
+    font-size: 22px;
+  }
+
+  .game-count {
+    font-size: 12px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
