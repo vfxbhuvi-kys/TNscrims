@@ -512,6 +512,19 @@ function hostLogoMarkup(path: string, hostName: string, className = 'host-logo')
       )}</span>`;
 }
 
+function eventPosterMarkup(path: string, label: string): string {
+  const url = publicMediaUrl(path);
+  if (!url) {
+    return `<figure class="event-poster-card"><div class="event-poster-placeholder">${esc(label)}</div></figure>`;
+  }
+  return `
+    <figure class="event-poster-card">
+      <img src="${esc(url)}" alt="${esc(label)}" loading="lazy">
+      <figcaption>${esc(label)}</figcaption>
+    </figure>
+  `;
+}
+
 function applicationChannelLink(url: string, label: string): string {
   return url
       ? `<br><a class="application-channel-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`
@@ -557,10 +570,10 @@ function renderHostDirectory(): void {
           ${hostLogoMarkup(host.hostLogoPath, host.hostName)}
           <button
             type="button"
-            class="primary host-book-button"
+            class="host-book-button"
             data-host-id="${esc(host.hostId)}"
-            aria-label="Book scrims with ${esc(host.hostName || 'community host')}"
-          >Book Scrims</button>
+            aria-label="View events from ${esc(host.hostName || 'community host')}"
+          >${esc(host.hostName || 'Community host')}</button>
         </article>
       `
     )
@@ -948,47 +961,65 @@ function renderTournaments(): void {
   }
 
   grid.innerHTML = list
-    .map(
-      (t) => `
-        <article class="card">
+    .map((t) => {
+      const startDate = new Date(t.startAt);
+      const schedule = Number.isNaN(startDate.getTime())
+        ? { date: 'To be announced', day: 'To be announced', time: 'To be announced' }
+        : {
+            date: startDate.toLocaleDateString('en-IN', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric'
+            }),
+            day: startDate.toLocaleDateString('en-IN', { weekday: 'long' }),
+            time: startDate.toLocaleTimeString('en-IN', {
+              hour: 'numeric',
+              minute: '2-digit'
+            })
+          };
+      const isFull = t.status === 'full';
+      const bookingLabel = isFull ? 'View Slots' : 'Book Slot';
+      const bookingAction = isFull ? 'View slots for' : 'Book a slot for';
+
+      return `
+        <article class="card tournament-card">
           <div class="cardtop">
             <span class="game">${t.eventType === 'scrim' ? 'SCRIM' : 'TOURNAMENT'} · ${esc(t.game || 'ESPORTS').toUpperCase()}</span>
             <span class="status ${t.status === 'full' ? 'full' : ''}">${esc(t.status || 'open')}</span>
           </div>
-          <div class="event-hostline">
-            <button type="button" class="event-host-button" data-host-id="${esc(t.hostId)}" aria-label="About ${esc(t.hostName)}">
-              ${hostLogoMarkup(t.hostLogoPath, t.hostName, 'host-logo')}
-            </button>
-            <button type="button" class="event-host-name event-date-button" data-host-id="${esc(t.hostId)}">
-              <small class="muted">Hosted by</small>
-              <strong>${esc(t.hostName || 'Community host')}</strong>
-            </button>
-          </div>
-          <h3>${esc(t.title)}</h3>
-          <div class="meta">
-            <div><small>MODE / MAP</small><strong>${esc(t.mode || 'Squad')} · ${esc(t.map || 'TBA')}</strong></div>
-            <div>
-              <small>EVENT DATE</small>
-              <button type="button" class="event-date-button" data-event-date-id="${esc(t.id)}">${esc(dateFmt(t.startAt))}</button>
+          <div class="tournament-layout">
+            <section class="event-overview">
+              <h3>${esc(t.title)}</h3>
+              <div class="event-meta-grid">
+                <div><small>MODE</small><strong>${esc(t.mode || 'Squad')} · ${esc(t.map || 'TBA')}</strong></div>
+                <div><small>ENTRY</small><strong>${t.entryFee === 0 ? 'Free' : money(t.entryFee)}</strong></div>
+                <div><small>PRIZE POOL</small><strong>${money(t.prizePool)}</strong></div>
+                <div><small>SLOTS</small><strong>${Number(t.bookedTeams || 0)} / ${Number(t.maxTeams || 0)} booked</strong></div>
+              </div>
+              <button
+                type="button"
+                class="primary event-book-slot"
+                data-event-date-id="${esc(t.id)}"
+                aria-label="${bookingAction} ${esc(t.title)}"
+              >${bookingLabel}</button>
+            </section>
+            <div class="event-schedule" aria-label="Event schedule">
+              <div><small>DATE</small><strong>${esc(schedule.date)}</strong></div>
+              <div><small>DAY</small><strong>${esc(schedule.day)}</strong></div>
+              <div><small>TIME</small><strong>${esc(schedule.time)}</strong></div>
             </div>
-            <div><small>ENTRY FEE</small><strong>${t.entryFee === 0 ? 'Free' : money(t.entryFee)}</strong></div>
-            <div><small>PRIZE POOL</small><strong>${money(t.prizePool)}</strong></div>
-            <div><small>SLOTS</small><strong>${Number(t.bookedTeams || 0)} / ${Number(t.maxTeams || 0)} booked</strong></div>
-            <div><small>PER TEAM</small><strong>${Number(t.playersPerTeam || 4)} players</strong></div>
+            <div class="event-list-posters">
+              ${eventPosterMarkup(t.eventPosterPath, 'Poster')}
+              ${eventPosterMarkup(t.invitedSlotsPosterPath, 'Invited slots')}
+            </div>
           </div>
-          <div class="cardfoot">
-            <span class="price">${t.status === 'full' ? 'SLOTS FULL' : t.entryFee === 0 ? 'Free entry' : `${money(t.entryFee)} entry`}</span>
-            <button
-              type="button"
-              class="primary"
-              data-event-date-id="${esc(t.id)}"
-            >
-              View slots
-            </button>
-          </div>
+          <details class="event-info">
+            <summary>Info</summary>
+            <p>${esc(t.rules || 'No additional event information provided.')}</p>
+          </details>
         </article>
-      `
-    )
+      `;
+    })
     .join('');
 }
 
@@ -1285,7 +1316,7 @@ function renderHost(): void {
       <div>
         <div class="eyebrow">Build your lobby</div>
         <h2>HOST DASHBOARD</h2>
-        <p class="muted">Create and manage competitive rooms for your community.</p>
+        <p class="muted">Hosts can publish scrims. Administrators create tournaments and upload their posters.</p>
       </div>
     </div>
     ${
@@ -1320,15 +1351,8 @@ function renderHost(): void {
             </div>
           </div>
           <div class="panel" style="margin-top:16px">
-            <h3>Create an event</h3>
+            <h3>Create a scrim</h3>
             <form id="createTournament" class="formgrid">
-              <div class="field">
-                <label>Event type</label>
-                <select name="eventType" id="eventType">
-                  <option value="scrim">Scrim</option>
-                  <option value="tournament">Tournament</option>
-                </select>
-              </div>
               <div class="field">
                 <label>Event name</label>
                 <input name="title" maxlength="70" required>
@@ -1381,27 +1405,9 @@ function renderHost(): void {
                 <label>Rules / notes</label>
                 <textarea name="rules" rows="3" maxlength="2000"></textarea>
               </div>
-              <div class="field full hidden" id="eventPosterFields">
-                <h4>Tournament posters (all three are required)</h4>
-                <div class="formgrid">
-                  <div class="field">
-                    <label>Main tournament poster</label>
-                    <input name="eventPoster" type="file" accept="image/png,image/jpeg,image/webp">
-                  </div>
-                  <div class="field">
-                    <label>Invited slots poster</label>
-                    <input name="invitedSlotsPoster" type="file" accept="image/png,image/jpeg,image/webp">
-                  </div>
-                  <div class="field full">
-                    <label>Rules and regulations poster</label>
-                    <input name="rulesPoster" type="file" accept="image/png,image/jpeg,image/webp">
-                  </div>
-                </div>
-                <p class="muted small">Upload image files only (PNG, JPG, or WebP; max 5 MB each).</p>
-              </div>
               <div class="field full">
                 <div id="createError"></div>
-                <button type="submit" class="primary">Publish event</button>
+                <button type="submit" class="primary">Publish scrim</button>
               </div>
             </form>
           </div>
@@ -1430,7 +1436,7 @@ function renderHost(): void {
           <div class="panel">
             <h3>Become a host</h3>
             <p class="muted">
-              Apply to publish scrims and tournaments. An administrator must approve your application before you can host.
+              Apply to publish community scrims. Tournaments are created by administrators.
             </p>
             <p class="muted small">Your WhatsApp number and the channel links submitted here are private and visible only to the owner during review. If approved, you can separately choose links to show on your public profile.</p>
             <form id="hostApply" class="formgrid">
@@ -1534,18 +1540,6 @@ function renderHost(): void {
     });
   };
 
-  const eventTypeInput = $<HTMLSelectElement>('#eventType');
-  const posterFields = $('#eventPosterFields');
-  const updatePosterRequirements = (): void => {
-    const required = eventTypeInput?.value === 'tournament';
-    posterFields?.classList.toggle('hidden', !required);
-    posterFields?.querySelectorAll<HTMLInputElement>('input[type="file"]').forEach((input) => {
-      input.required = Boolean(required);
-    });
-  };
-  eventTypeInput?.addEventListener('change', updatePosterRequirements);
-  updatePosterRequirements();
-
   form.onsubmit = async (e) => {
     e.preventDefault();
     const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
@@ -1554,46 +1548,14 @@ function renderHost(): void {
     await withButtonLoading(submitBtn, 'Publishing...', async () => {
       const client = supabase;
       const account = currentUser;
-      const uploadedPaths: string[] = [];
-      let published = false;
       try {
         const startAt = new Date(String(formData.get('startAt') || ''));
         if (Number.isNaN(startAt.getTime()) || startAt <= new Date()) {
-            throw new Error('Choose a future start time.');
+          throw new Error('Choose a future start time.');
         }
         if (!client || !account) throw new Error('Please sign in with an approved host account.');
-        const selectedEventType = String(formData.get('eventType') || 'scrim');
-        if (selectedEventType !== 'scrim' && selectedEventType !== 'tournament') {
-            throw new Error('Choose a valid event type.');
-        }
-        const eventType: EventType = selectedEventType;
-        const eventId = crypto.randomUUID();
-        const uploadPoster = async (name: string, inputName: string): Promise<string> => {
-            const file = form.querySelector<HTMLInputElement>(`input[name="${inputName}"]`)?.files?.[0];
-            if (!file) return '';
-            const extension = eventMediaExtension(file);
-            const path = `${account.id}/events/${eventId}/${name}.${extension}`;
-            const { error } = await client.storage
-              .from(EVENT_MEDIA_BUCKET)
-              .upload(path, file, {
-                cacheControl: '3600',
-                contentType: file.type,
-                upsert: false
-              });
-            if (error) throw error;
-            uploadedPaths.push(path);
-            return path;
-        };
-        let eventPosterPath = '';
-        let invitedSlotsPosterPath = '';
-        let rulesPosterPath = '';
-        if (eventType === 'tournament') {
-            eventPosterPath = await uploadPoster('poster', 'eventPoster');
-            invitedSlotsPosterPath = await uploadPoster('invited-slots', 'invitedSlotsPoster');
-            rulesPosterPath = await uploadPoster('rules', 'rulesPoster');
-        }
         const { error } = await client.rpc('create_event', {
-            p_event_type: eventType,
+            p_event_type: 'scrim',
             p_title: String(formData.get('title') || '').trim(),
             p_game: String(formData.get('game') || '') as Tournament['game'],
             p_mode: String(formData.get('mode') || '').trim(),
@@ -1604,31 +1566,19 @@ function renderHost(): void {
             p_players_per_team: Number(formData.get('playersPerTeam')),
             p_start_at: startAt.toISOString(),
             p_rules: String(formData.get('rules') || ''),
-            p_event_poster_path: eventPosterPath,
-            p_invited_slots_poster_path: invitedSlotsPosterPath,
-            p_rules_poster_path: rulesPosterPath
+              p_event_poster_path: '',
+              p_invited_slots_poster_path: '',
+              p_rules_poster_path: ''
         });
         if (error) throw error;
-        published = true;
         form.reset();
-        updatePosterRequirements();
         await loadTournaments();
         if (isCurrent()) {
             renderHost();
-            setNotice($('#createError'), 'Event published successfully.', 'ok');
+            setNotice($('#createError'), 'Scrim published successfully.', 'ok');
         }
       } catch (err) {
-        let message = appErrorMessage(err);
-        if (!published && uploadedPaths.length && client) {
-          try {
-              const { error } = await client.storage.from(EVENT_MEDIA_BUCKET).remove(uploadedPaths);
-            if (error) throw error;
-          } catch (cleanupError) {
-            console.error('Could not remove unused event posters:', cleanupError);
-            message += ` Poster cleanup failed: ${appErrorMessage(cleanupError)}`;
-          }
-        }
-        if (isCurrent()) setNotice($('#createError'), message, 'error');
+        if (isCurrent()) setNotice($('#createError'), appErrorMessage(err), 'error');
       }
     });
   };
@@ -1772,11 +1722,12 @@ async function renderAdmin(
     root.innerHTML = `
       ${notice ? note(notice.message, notice.kind) : ''}
       <h2>ADMIN DASHBOARD</h2>
-      <p class="muted">Create scrims, manage payment and room details, and update booking payment status.</p>
+      <p class="muted">Create scrims and tournaments, upload tournament posters, manage payment and room details, and update booking payment status. Tournaments are hosted by the administrator who publishes them.</p>
       <section class="panel">
-        <h3>Create a scrim</h3>
+        <h3>Create an event</h3>
         <form id="adminCreateTournament" class="formgrid">
-          <div class="field"><label>Tournament name</label><input name="title" maxlength="70" required></div>
+          <div class="field"><label>Event type</label><select name="eventType" id="adminEventType"><option value="scrim">Scrim</option><option value="tournament">Tournament</option></select></div>
+          <div class="field"><label>Event name</label><input name="title" maxlength="70" required></div>
           <div class="field"><label>Game</label><select name="game"><option>PUBG Mobile</option><option>Free Fire</option></select></div>
           <div class="field"><label>Mode</label><input name="mode" value="Squad TPP" maxlength="40" required></div>
           <div class="field"><label>Map</label><input name="map" value="Erangel" maxlength="60" required></div>
@@ -1786,13 +1737,22 @@ async function renderAdmin(
           <div class="field"><label>Players per team</label><select name="playersPerTeam"><option value="4">4</option><option value="2">2</option><option value="1">1</option></select></div>
           <div class="field full"><label>Start date and time</label><input name="startAt" type="datetime-local" required></div>
           <div class="field full"><label>Rules / notes</label><textarea name="rules" rows="3" maxlength="2000"></textarea></div>
-          <div class="field full"><div id="adminCreateNotice"></div><button type="submit" class="primary">Publish scrim</button></div>
+          <div class="field full hidden" id="adminPosterFields">
+            <h4>Tournament posters (all three are required)</h4>
+            <div class="formgrid">
+              <div class="field"><label>Main tournament poster</label><input name="eventPoster" type="file" accept="image/png,image/jpeg,image/webp"></div>
+              <div class="field"><label>Invited slots poster</label><input name="invitedSlotsPoster" type="file" accept="image/png,image/jpeg,image/webp"></div>
+              <div class="field full"><label>Rules and regulations poster</label><input name="rulesPoster" type="file" accept="image/png,image/jpeg,image/webp"></div>
+            </div>
+            <p class="muted small">Only administrators can upload these images. PNG, JPG, or WebP; max 5 MB each.</p>
+          </div>
+          <div class="field full"><div id="adminCreateNotice"></div><button type="submit" class="primary">Publish event</button></div>
         </form>
       </section>
-      <h3>Manage tournaments (${tournaments.length})</h3>
+      <h3>Manage events (${tournaments.length})</h3>
         ${
           !tournaments.length
-            ? '<div class="panel muted">No tournaments created yet.</div>'
+            ? '<div class="panel muted">No events created yet.</div>'
             : tournaments
                 .map((t) => {
                   const isClosed = ['closed', 'cancelled'].includes(t.status);
@@ -1850,16 +1810,63 @@ async function renderAdmin(
     `;
 
     const createForm = $<HTMLFormElement>('#adminCreateTournament');
+    const eventTypeInput = $<HTMLSelectElement>('#adminEventType');
+    const posterFields = $('#adminPosterFields');
+    const updatePosterRequirements = (): void => {
+      const required = eventTypeInput?.value === 'tournament';
+      posterFields?.classList.toggle('hidden', !required);
+      posterFields?.querySelectorAll<HTMLInputElement>('input[type="file"]').forEach((input) => {
+        input.required = Boolean(required);
+      });
+    };
+    eventTypeInput?.addEventListener('change', updatePosterRequirements);
+    updatePosterRequirements();
+
     createForm?.addEventListener('submit', async (event) => {
       if (!isCurrent()) return;
       event.preventDefault();
       const submitBtn = createForm.querySelector<HTMLButtonElement>('button[type="submit"]');
       const values = new FormData(createForm);
       await withButtonLoading(submitBtn, 'Publishing...', async () => {
+        const uploadedPaths: string[] = [];
+        let published = false;
         try {
           const startAt = new Date(String(values.get('startAt') || ''));
           if (Number.isNaN(startAt.getTime()) || startAt <= new Date()) throw new Error('Choose a future start time.');
-          const { error } = await client.rpc('create_tournament', {
+          const account = currentUser;
+          if (!account) throw new Error('Please sign in with administrator access.');
+          const selectedEventType = String(values.get('eventType') || 'scrim');
+          if (selectedEventType !== 'scrim' && selectedEventType !== 'tournament') {
+            throw new Error('Choose a valid event type.');
+          }
+          const eventType: EventType = selectedEventType;
+          const eventId = crypto.randomUUID();
+          const uploadPoster = async (name: string, inputName: string): Promise<string> => {
+            const file = createForm.querySelector<HTMLInputElement>(`input[name="${inputName}"]`)?.files?.[0];
+            if (!file) return '';
+            const extension = eventMediaExtension(file);
+            const path = `${account.id}/events/${eventId}/${name}.${extension}`;
+            const { error } = await client.storage
+              .from(EVENT_MEDIA_BUCKET)
+              .upload(path, file, {
+                cacheControl: '3600',
+                contentType: file.type,
+                upsert: false
+              });
+            if (error) throw error;
+            uploadedPaths.push(path);
+            return path;
+          };
+          let eventPosterPath = '';
+          let invitedSlotsPosterPath = '';
+          let rulesPosterPath = '';
+          if (eventType === 'tournament') {
+            eventPosterPath = await uploadPoster('poster', 'eventPoster');
+            invitedSlotsPosterPath = await uploadPoster('invited-slots', 'invitedSlotsPoster');
+            rulesPosterPath = await uploadPoster('rules', 'rulesPoster');
+          }
+          const { error } = await client.rpc('create_event', {
+            p_event_type: eventType,
             p_title: String(values.get('title') || '').trim(),
             p_game: String(values.get('game') || '') as Tournament['game'],
             p_mode: String(values.get('mode') || '').trim(),
@@ -1869,15 +1876,31 @@ async function renderAdmin(
             p_max_teams: Number(values.get('maxTeams')),
             p_players_per_team: Number(values.get('playersPerTeam')),
             p_start_at: startAt.toISOString(),
-            p_rules: String(values.get('rules') || '')
+            p_rules: String(values.get('rules') || ''),
+            p_event_poster_path: eventPosterPath,
+            p_invited_slots_poster_path: invitedSlotsPosterPath,
+            p_rules_poster_path: rulesPosterPath
           });
           if (error) throw error;
+          published = true;
+          createForm.reset();
+          updatePosterRequirements();
           if (!isCurrent()) return;
           await loadTournaments();
           if (!isCurrent()) return;
-          await renderAdmin({ message: 'Tournament published successfully.', kind: 'ok' });
+          await renderAdmin({ message: 'Event published successfully.', kind: 'ok' });
         } catch (err) {
-          if (isCurrent()) setNotice($('#adminCreateNotice'), appErrorMessage(err), 'error');
+          let message = appErrorMessage(err);
+          if (!published && uploadedPaths.length) {
+            try {
+              const { error } = await client.storage.from(EVENT_MEDIA_BUCKET).remove(uploadedPaths);
+              if (error) throw error;
+            } catch (cleanupError) {
+              console.error('Could not remove unused event posters:', cleanupError);
+              message += ` Poster cleanup failed: ${appErrorMessage(cleanupError)}`;
+            }
+          }
+          if (isCurrent()) setNotice($('#adminCreateNotice'), message, 'error');
         }
       });
     });
