@@ -37,6 +37,7 @@ let scrollRevealObserver: IntersectionObserver | null = null;
 let sessionGeneration = 0;
 let pageRenderGeneration = 0;
 let tournamentLoadError: string | null = null;
+let pendingSlotBooking: { tournament: Tournament; slotNumber: number } | null = null;
 
 const PAYMENT_QR_BUCKET = 'payment-qr';
 const PAYMENT_QR_MAX_BYTES = 5 * 1024 * 1024;
@@ -47,6 +48,11 @@ const ROOM_CODE_RELEASE_WINDOW_MS = 10 * 60 * 1000;
 const configured = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 
 type ViewGuard = () => boolean;
+
+function dismissModal(): void {
+  if ($('#authForm')) pendingSlotBooking = null;
+  closeModal();
+}
 
 function capturePageGuard(page: PageName = activePage): ViewGuard {
   const renderGeneration = pageRenderGeneration;
@@ -784,6 +790,7 @@ async function openEventDetails(
 
 function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): void {
   if (!currentUser) {
+    if (configured) pendingSlotBooking = { tournament, slotNumber };
     openAuth('login');
     return;
   }
@@ -1939,10 +1946,10 @@ function initScrollReveals(): void {
 
 function bindEvents(): void {
   const modalClose = $('#modalClose');
-  if (modalClose) modalClose.onclick = closeModal;
+  if (modalClose) modalClose.onclick = dismissModal;
 
   $('#modal')?.addEventListener('click', (e) => {
-    if ((e.target as HTMLElement | null)?.id === 'modal') closeModal();
+    if ((e.target as HTMLElement | null)?.id === 'modal') dismissModal();
   });
 
   const brand = $('.brand');
@@ -2050,7 +2057,7 @@ function bindEvents(): void {
       );
       $$('[data-mobile-nav]').forEach((btn) => {
         btn.onclick = () => {
-          closeModal();
+          dismissModal();
           navigate((btn.dataset.mobileNav as PageName) || 'home');
         };
       });
@@ -2246,6 +2253,11 @@ function initSupabase(): void {
             previousRole !== effectiveRole
           ) {
             navigate(activePage);
+          }
+          if (currentUser && pendingSlotBooking) {
+            const pendingBooking = pendingSlotBooking;
+            pendingSlotBooking = null;
+            openTournamentSlotBooking(pendingBooking.tournament, pendingBooking.slotNumber);
           }
         })();
       }, 0);
