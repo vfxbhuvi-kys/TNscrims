@@ -43,7 +43,15 @@
           aria-label="Login or register"
           aria-expanded="false"
           aria-controls="accountMenu"
-        ><span id="profileInitial">👤</span></button>
+        >
+          <svg id="loginRegisterSymbol" class="login-register-symbol" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="9" cy="8" r="3.25"></circle>
+            <path d="M3.5 19.25c.7-3.1 2.7-4.75 5.5-4.75 1.6 0 2.9.4 3.9 1.2"></path>
+            <path d="M18 13.5v6M15 16.5h6"></path>
+          </svg>
+          <span id="profileInitial" class="profile-initial hidden"></span>
+          <span class="profile-action-label">Login / Register</span>
+        </button>
         <div class="account-menu hidden" id="accountMenu" aria-label="Account profile">
           <div class="account-menu-profile">
             <div class="account-menu-avatar" id="profileMenuInitial">👤</div>

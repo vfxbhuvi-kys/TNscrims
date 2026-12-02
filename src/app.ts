@@ -217,6 +217,7 @@ function renderAuth(): void {
   const isLoggedIn = Boolean(currentUser);
   const displayName = getDisplayName();
   const initial = isLoggedIn ? getProfileInitial(displayName) : '👤';
+  authBtn?.classList.toggle('is-authenticated', isLoggedIn);
   if (authBtn) {
     authBtn.title = isLoggedIn ? 'Open account menu' : 'Login or register';
     authBtn.setAttribute(
@@ -224,7 +225,10 @@ function renderAuth(): void {
       isLoggedIn ? `Account menu for ${displayName}` : 'Login or register'
     );
   }
-  if (profileInitial) profileInitial.textContent = initial;
+  if (profileInitial) {
+    profileInitial.textContent = isLoggedIn ? initial : '';
+    profileInitial.classList.toggle('hidden', !isLoggedIn);
+  }
   if (profileMenuInitial) profileMenuInitial.textContent = initial;
   if (profileName) profileName.textContent = displayName;
   if (profileEmail) profileEmail.textContent = currentUser?.email || 'Sign in to manage your account';
