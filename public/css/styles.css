@@ -4086,3 +4086,138 @@ body {
     transition: none;
   }
 }
+
+.host-card {
+  padding: 16px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.host-card:hover,
+.host-card:focus-visible {
+  transform: none;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+@media (max-width: 580px) {
+  .navlinks.bottomnav {
+    isolation: isolate;
+    border-color: rgba(255, 255, 255, 0.88);
+    background: linear-gradient(140deg, rgba(255, 255, 255, 0.72), rgba(246, 242, 255, 0.5));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      0 16px 38px rgba(39, 29, 59, 0.18),
+      0 2px 8px rgba(39, 29, 59, 0.08);
+    backdrop-filter: blur(28px) saturate(190%);
+    -webkit-backdrop-filter: blur(28px) saturate(190%);
+  }
+
+  .navlinks.bottomnav::before {
+    position: absolute;
+    z-index: 0;
+    top: var(--nav-active-top, 6px);
+    left: var(--nav-active-left, 6px);
+    width: var(--nav-active-width, 70px);
+    height: var(--nav-active-height, 44px);
+    border: 1px solid rgba(255, 255, 255, 0.34);
+    border-radius: 12px;
+    background:
+      radial-gradient(ellipse at 20% 0%, rgba(255, 255, 255, 0.45), transparent 70%),
+      linear-gradient(135deg, rgba(125, 88, 236, 0.94), rgba(100, 65, 216, 0.84));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.35),
+      0 6px 16px rgba(112, 72, 232, 0.26);
+    content: "";
+    pointer-events: none;
+    transition:
+      left 480ms cubic-bezier(0.22, 1, 0.36, 1),
+      top 360ms cubic-bezier(0.22, 1, 0.36, 1),
+      width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: left, width;
+  }
+
+  .navlinks.bottomnav::after {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    bottom: 0;
+    left: -34%;
+    width: 25%;
+    border-radius: inherit;
+    background: linear-gradient(105deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+    content: "";
+    pointer-events: none;
+    animation: mobileNavGlassSweep 7s ease-in-out infinite;
+  }
+
+  .bottomnav button {
+    z-index: 1;
+    background: transparent;
+    box-shadow: none;
+    transition:
+      color 180ms ease,
+      transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .bottomnav button:hover {
+    transform: none;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .bottomnav button.active {
+    transform: none;
+    border-color: transparent;
+    background: transparent;
+    color: #fff;
+    box-shadow: none;
+  }
+
+  .bottomnav button.active i {
+    animation: mobileNavIconPop 440ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .bottomnav button:active {
+    transform: scale(0.94);
+  }
+}
+
+@keyframes mobileNavGlassSweep {
+  0%, 30% {
+    opacity: 0;
+    transform: translateX(0) skewX(-18deg);
+  }
+  45% {
+    opacity: 0.55;
+  }
+  70%, 100% {
+    opacity: 0;
+    transform: translateX(580%) skewX(-18deg);
+  }
+}
+
+@keyframes mobileNavIconPop {
+  from {
+    opacity: 0.7;
+    transform: translateY(3px) scale(0.78);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navlinks.bottomnav::before {
+    transition: none;
+  }
+
+  .navlinks.bottomnav::after,
+  .bottomnav button.active i {
+    animation: none;
+  }
+}
