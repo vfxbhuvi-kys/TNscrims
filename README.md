@@ -10,7 +10,7 @@ A responsive esports scrim and tournament booking site for PUBG Mobile and Free 
 - Host applications and owner review. Applicants can optionally include WhatsApp, YouTube, and Instagram contact details; channel links remain private to the applicant and owner.
 - Approved hosts can publish scrims and tournaments, set each event's slot capacity, and add a public host logo and organization description.
 - Tournament listings include the main, invited-slots, and rules posters. Booked public slots show the booker's display name and team name, never their email address.
-- Admins upload payment QR images for paid scrims; confirmed players can see them in My Bookings. Free scrims hide payment details, and room codes appear there 10 minutes before start for free bookings or after admin payment confirmation for paid bookings.
+- Admins upload payment QR images for paid scrims and tournaments; confirmed players can see them in My Bookings. Players submit a contact phone number and payment-proof screenshot for paid bookings; admins can review the private proof image and manually confirm payment. Free events hide payment details, and room codes appear only when the booking is eligible and within 10 minutes of the start.
 - Tournament rules are shown before booking, and players must acknowledge them when rules are present.
 - Owners have a separate dashboard to create admin accounts and grant or remove admin access.
 - Booking RPC serializes reservations and prevents duplicate bookings and overbooking.
@@ -67,7 +67,8 @@ Public users can read open/full event listings and a safe slot-availability view
 
 ## Current limitations
 
-- Payments are not processed or verified automatically. Admins must verify payment externally before marking bookings paid.
+- Payments are not processed or verified automatically. Players upload proof screenshots; admins must verify payment externally and confirm it in the dashboard before room credentials are released.
+- Apply the new `20261204190000_booking_payment_proofs.sql` migration before deploying the payment-proof frontend. It creates the private payment-proof storage bucket, player-owned upload access, admin review access, phone/proof fields, and a server-checked payment confirmation requirement.
 - Host ratings verify a booking for an event whose start time has passed, but the app does not track attendance.
 - Configure rate limits and abuse protection in Supabase before public launch.
 - Test account roles, RLS, and concurrent booking behavior before accepting real users or payments.
