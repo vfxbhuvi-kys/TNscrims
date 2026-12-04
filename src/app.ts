@@ -1323,7 +1323,7 @@ async function renderMyBookings(): Promise<void> {
       `;
     }).join('');
 
-    $<HTMLFormElement>('[data-payment-proof-form]').forEach((form) => {
+    root.querySelectorAll<HTMLFormElement>('[data-payment-proof-form]').forEach((form) => {
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (!isCurrent() || !supabase) return;
@@ -1871,7 +1871,11 @@ async function renderAdmin(
                                 ${
                                   booking.entry_fee === 0
                                     ? '<span class="status">Free</span>'
-                                    : `<button type="button" class="secondary" data-booking-payment="${esc(booking.id)}" data-payment-status="${booking.payment_status === 'paid' ? 'unpaid' : 'paid'}">Mark ${booking.payment_status === 'paid' ? 'unpaid' : 'paid'} · ${esc(booking.payment_status)}</button>`
+                                    : booking.payment_status === 'paid'
+                                      ? `<button type="button" class="secondary" data-booking-payment="${esc(booking.id)}" data-payment-status="unpaid">Mark unpaid · paid</button>`
+                                      : paymentProofUrls.has(booking.id)
+                                        ? `<button type="button" class="secondary" data-booking-payment="${esc(booking.id)}" data-payment-status="paid">Confirm payment</button>`
+                                        : '<span class="status">Awaiting payment proof</span>'
                                 }
                               </div>
                             `).join('')
