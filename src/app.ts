@@ -44,6 +44,8 @@ let hostLinksEditorGeneration = 0;
 
 const PAYMENT_QR_BUCKET = 'payment-qr';
 const PAYMENT_QR_MAX_BYTES = 5 * 1024 * 1024;
+const PAYMENT_PROOF_BUCKET = 'payment-proofs';
+const PAYMENT_PROOF_MAX_BYTES = 5 * 1024 * 1024;
 const EVENT_MEDIA_BUCKET = 'event-media';
 const EVENT_MEDIA_MAX_BYTES = 5 * 1024 * 1024;
 const ROOM_CODE_RELEASE_WINDOW_MS = 10 * 60 * 1000;
@@ -477,6 +479,16 @@ function eventMediaExtension(file: File): string {
   if (!file.size || file.size > EVENT_MEDIA_MAX_BYTES) {
     throw new Error('Each image must be 5 MB or smaller.');
   }
+  return extension;
+}
+
+function paymentProofExtension(file: File): string {
+  const extensions: Record<string, string> = {
+    'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp'
+  };
+  const extension = extensions[file.type];
+  if (!extension) throw new Error('Choose a PNG, JPG, or WebP payment proof image.');
+  if (!file.size || file.size > PAYMENT_PROOF_MAX_BYTES) throw new Error('The payment proof image must be 5 MB or smaller.');
   return extension;
 }
 
