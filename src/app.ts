@@ -1237,6 +1237,7 @@ async function renderMyBookings(): Promise<void> {
     const roomDetails = new Map(roomDetailsResult.data.map((item) => [item.tournament_id, item]));
 
     const paymentQrUrls = new Map<string, string>();
+    const paymentProofUrls = new Map<string, string>();
     await Promise.all(
       data
         .filter((booking) => booking.entry_fee > 0)
@@ -1249,6 +1250,15 @@ async function renderMyBookings(): Promise<void> {
           if (error) throw error;
           paymentQrUrls.set(booking.tournament_id, signedUrl.signedUrl);
         })
+    );
+    await Promise.all(
+      data.filter((booking) => booking.payment_proof_path).map(async (booking) => {
+        const { data: signedUrl, error } = await client.storage
+          .from(PAYMENT_PROOF_BUCKET)
+          .createSignedUrl(booking.payment_proof_path, 3600);
+        if (error) throw error;
+        paymentProofUrls.set(booking.id, signedUrl.signedUrl);
+      })
     );
     if (!isCurrent()) return;
 
@@ -1276,6 +1286,7 @@ async function renderMyBookings(): Promise<void> {
       const room = roomDetails.get(booking.tournament_id);
       const isFree = booking.entry_fee === 0;
       const qrUrl = isFree ? '' : paymentQrUrls.get(booking.tournament_id) || '';
+      const proofUrl = paymentProofUrls.get(booking.id) || '';
       return `
         <section class="panel">
           <div class="rowitem">
@@ -1294,7 +1305,8 @@ async function renderMyBookings(): Promise<void> {
                     ? `<div class="payment-qr"><img class="payment-qr-image" src="${esc(qrUrl)}" alt="Payment QR code for ${esc(booking.tournament_title || 'this scrim')}"></div>`
                     : '<p class="muted small">The admin has not uploaded a payment QR image yet.</p>'
                 }
-                ${details?.payment_instructions ? `<p class="payment-instructions">${esc(details.payment_instructions)}</p>` : ''}`
+                ${details?.payment_instructions ? `<p class="payment-instructions">${esc(details.payment_instructions)}</p>` : ''}
+                ${proofUrl ? `<p class="muted small">Payment proof submitted · ${esc(booking.phone_number || '')}</p><a href="${esc(proofUrl)}" target="_blank" rel="noopener noreferrer">View uploaded proof</a>` : `<form class="formgrid" data-payment-proof-form="${esc(booking.id)}"><div class="field"><label>Contact phone number</label><input name="phoneNumber" type="tel" inputmode="tel" minlength="8" maxlength="20" value="${esc(booking.phone_number || '')}" placeholder="Enter phone number" required></div><div class="field"><label>Payment screenshot / proof (PNG, JPG, WebP · max 5 MB)</label><input name="paymentProof" type="file" accept="image/png,image/jpeg,image/webp" required></div><div class="field full"><div id="proofNotice-${esc(booking.id)}"></div><button type="submit" class="primary">Submit payment proof</button></div></form>`}`
           }
           ${
             room?.room_id || room?.room_password
@@ -1310,6 +1322,44 @@ async function renderMyBookings(): Promise<void> {
         </section>
       `;
     }).join('');
+
+    $<HTMLFormElement>('[data-payment-proof-form]').forEach((form) => {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (!isCurrent() || !supabase) return;
+        const bookingId = form.dataset.paymentProofForm;
+        const file = form.querySelector<HTMLInputElement>('input[name="paymentProof"]')?.files?.[0];
+        const phone = String(new FormData(form).get('phoneNumber') || '').trim();
+        const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+        if (!bookingId || !file) return;
+        await withButtonLoading(submitBtn, 'Uploading...', async () => {
+          let uploadedPath = '';
+          try {
+            const extension = paymentProofExtension(file);
+            uploadedPath = `${userId}/${bookingId}/${crypto.randomUUID()}.${extension}`;
+            const { error: uploadError } = await client.storage.from(PAYMENT_PROOF_BUCKET).upload(
+              uploadedPath, file, { cacheControl: '3600', contentType: file.type, upsert: false }
+            );
+            if (uploadError) throw uploadError;
+            const { error } = await client.rpc('submit_booking_payment_proof', {
+              p_booking_id: bookingId,
+              p_phone_number: phone,
+              p_payment_proof_path: uploadedPath
+            });
+            if (error) throw error;
+            if (!isCurrent()) return;
+            showToast('Payment proof uploaded. Waiting for admin confirmation.');
+            await renderMyBookings();
+          } catch (err) {
+            if (uploadedPath) {
+              const { error: cleanupError } = await client.storage.from(PAYMENT_PROOF_BUCKET).remove([uploadedPath]);
+              if (cleanupError) console.error('Could not clean up rejected payment proof upload:', cleanupError);
+            }
+            if (isCurrent()) setNotice($(`#proofNotice-${CSS.escape(bookingId)}`), appErrorMessage(err), 'error');
+          }
+        });
+      });
+    });
   } catch (err) {
     if (isCurrent()) {
       root.innerHTML = `<div class="panel">${note(appErrorMessage(err), 'error')}</div>`;
