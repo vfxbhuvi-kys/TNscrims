@@ -1772,6 +1772,7 @@ async function renderAdmin(
     const operations = new Map(operationsData.map((item) => [item.tournament_id, item]));
     const roomDetails = new Map(roomDetailsData.map((item) => [item.tournament_id, item]));
     const paymentQrUrls = new Map<string, string>();
+    const paymentProofUrls = new Map<string, string>();
     await Promise.all(
       operationsData
         .filter((item) => item.payment_qr_path)
@@ -1783,6 +1784,14 @@ async function renderAdmin(
           paymentQrUrls.set(item.tournament_id, signedUrl.signedUrl);
         })
     );
+    const allAdminBookings = Array.from(bookingsByTournament.values()).flat();
+    await Promise.all(allAdminBookings.filter((booking) => booking.payment_proof_path).map(async (booking) => {
+      const { data: signedUrl, error } = await client.storage
+        .from(PAYMENT_PROOF_BUCKET)
+        .createSignedUrl(booking.payment_proof_path, 3600);
+      if (error) throw error;
+      paymentProofUrls.set(booking.id, signedUrl.signedUrl);
+    }));
     if (!isCurrent()) return;
 
     root.innerHTML = `
@@ -1858,7 +1867,7 @@ async function renderAdmin(
                         tournamentBookings.length
                           ? tournamentBookings.map((booking) => `
                               <div class="rowitem">
-                                <div><strong>Slot ${booking.slot_number} · ${esc(booking.team_name)}</strong><div class="muted small">${esc(booking.player_email)} · ${esc(booking.game_id)} · ${esc(dateFmt(booking.created_at))}</div></div>
+                                <div><strong>Slot ${booking.slot_number} · ${esc(booking.team_name)}</strong><div class="muted small">${esc(booking.player_email)} · ${esc(booking.phone_number || 'Phone not provided')} · ${esc(booking.game_id)} · ${esc(dateFmt(booking.created_at))}</div>${paymentProofUrls.has(booking.id) ? `<a href="${esc(paymentProofUrls.get(booking.id) || '')}" target="_blank" rel="noopener noreferrer">View payment proof</a>` : booking.entry_fee > 0 ? '<span class="muted small">Payment proof not submitted</span>' : ''}</div>
                                 ${
                                   booking.entry_fee === 0
                                     ? '<span class="status">Free</span>'
