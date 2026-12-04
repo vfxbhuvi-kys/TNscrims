@@ -7,21 +7,23 @@
   <title>ScrimBook — Competitive scrims</title>
   <link rel="icon" href="./images/scrims-logo.jpeg" type="image/jpeg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet"></noscript>
   <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
   <div id="intro" role="dialog" aria-modal="true" aria-label="Welcome to TN Scrims">
     <canvas class="intro-particles" id="introParticles" aria-hidden="true"></canvas>
     <div class="intro-inner">
-      <img class="intro-logo" src="./images/scrims-logo-mark.webp" alt="TN Scrims">
+      <img class="intro-logo" src="./images/scrims-logo-mark.webp" alt="TN Scrims" width="120" height="120" fetchpriority="high" decoding="async">
       <button class="intro-start" id="introStart" type="button">GET STARTED</button>
     </div>
   </div>
   <header class="top">
     <div class="wrap nav">
       <div class="brand-wrap">
-        <div class="brand"><img src="./images/scrims-logo.jpeg" alt="TN Scrims"><span class="brand-wordmark">ScrimBook</span></div>
+        <div class="brand"><img src="./images/scrims-logo.jpeg" alt="TN Scrims" width="64" height="64" decoding="async"><span class="brand-wordmark">ScrimBook</span></div>
         <div class="location">ScrimBook, all Tamil Nadu <span>›</span></div>
       </div>
       <nav class="navlinks bottomnav" id="navlinks" aria-label="Primary navigation">
@@ -138,14 +140,14 @@
         </div>
         <div class="game-grid">
           <button type="button" class="game-tile pubg" data-filter="PUBG Mobile">
-            <img class="game-art" src="./images/pubg-mobile-game.png" alt="" aria-hidden="true">
+            <img class="game-art" src="./images/pubg-mobile-game.png" alt="" aria-hidden="true" width="180" height="180" loading="lazy" decoding="async">
             <span class="game-badge">BATTLE ROYALE</span>
             <span class="game-name">PUBG Mobile</span>
             <span class="game-count">Build your squad and drop in</span>
             <span class="game-open">Explore events <span aria-hidden="true">→</span></span>
           </button>
           <button type="button" class="game-tile freefire" data-filter="Free Fire">
-            <img class="game-art" src="./images/free-fire-game.png" alt="" aria-hidden="true">
+            <img class="game-art" src="./images/free-fire-game.png" alt="" aria-hidden="true" width="180" height="180" loading="lazy" decoding="async">
             <span class="game-badge">BATTLE ROYALE</span>
             <span class="game-name">Free Fire</span>
             <span class="game-count">Fast matches. Big plays.</span>
