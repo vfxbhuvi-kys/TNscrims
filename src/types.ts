@@ -339,6 +339,10 @@ export interface Database {
         Args: { p_tournament_id: string; p_status: 'open' | 'closed' | 'cancelled' };
         Returns: undefined;
       };
+      delete_event: {
+        Args: { p_tournament_id: string };
+        Returns: undefined;
+      };
       set_host_profile: {
         Args: { p_host_about: string; p_host_logo_path: string };
         Returns: undefined;

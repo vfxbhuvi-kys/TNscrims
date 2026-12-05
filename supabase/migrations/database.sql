@@ -1029,6 +1029,23 @@ begin
 end;
 $$;
 
+create or replace function public.delete_event(p_tournament_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_staff() then
+    raise exception 'Administrator access is required.';
+  end if;
+  delete from public.tournaments where id = p_tournament_id;
+  if not found then
+    raise exception 'Event not found.';
+  end if;
+end;
+$$;
+
 drop function if exists public.set_tournament_operations(uuid, text, text, text, text);
 create function public.set_tournament_operations(
   p_tournament_id uuid,
@@ -1287,6 +1304,7 @@ revoke all on function public.get_event_slots(uuid) from public, anon, authentic
 revoke all on function public.review_host_application(uuid, public.host_application_status) from public, anon;
 revoke all on function public.set_admin_access(uuid, boolean) from public, anon;
 revoke all on function public.set_tournament_status(uuid, public.tournament_status) from public, anon;
+revoke all on function public.delete_event(uuid) from public, anon;
 revoke all on function public.set_tournament_operations(uuid, text, text, text, text) from public, anon;
 revoke all on function public.submit_booking_payment_proof(uuid, text, text) from public, anon;
 revoke all on function public.set_booking_payment_status(uuid, text) from public, anon;
@@ -1310,6 +1328,7 @@ grant execute on function public.get_event_slots(uuid) to anon, authenticated;
 grant execute on function public.review_host_application(uuid, public.host_application_status) to authenticated;
 grant execute on function public.set_admin_access(uuid, boolean) to authenticated;
 grant execute on function public.set_tournament_status(uuid, public.tournament_status) to authenticated;
+grant execute on function public.delete_event(uuid) to authenticated;
 grant execute on function public.set_tournament_operations(uuid, text, text, text, text) to authenticated;
 grant execute on function public.submit_booking_payment_proof(uuid, text, text) to authenticated;
 grant execute on function public.set_booking_payment_status(uuid, text) to authenticated;

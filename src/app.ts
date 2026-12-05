@@ -1258,10 +1258,12 @@ function renderHostDirectory(): void {
             <img src="${esc(host.artworkUrl)}" alt="" loading="lazy" decoding="async">
             <span class="host-card-scrim"></span>
           </span>
-          <span class="host-card-meta">${esc(eventLabel)}</span>
+          <span class="host-card-top">
+            <span class="host-card-name">${esc(displayName)}</span>
+            <span class="host-card-meta">${esc(eventLabel)}</span>
+          </span>
           <span class="host-card-identity">
             ${hostLogoMarkup(host.hostLogoPath, displayName)}
-            <span class="host-card-name">${esc(displayName)}</span>
           </span>
           <span class="host-card-cta">View events <span class="host-card-arrow" aria-hidden="true">→</span></span>
         </button>
@@ -2666,6 +2668,11 @@ async function loadTournamentBookings(
   }
 }
 
+const adminEventStorage = new Map<
+  string,
+  { eventMedia: string[]; paymentQr: string[]; paymentProofs: string[] }
+>();
+
 async function renderAdmin(
   notice?: { message: string; kind: 'ok' | 'error' }
 ): Promise<void> {
@@ -2755,12 +2762,134 @@ async function renderAdmin(
     }));
     if (!isCurrent()) return;
 
+    adminEventStorage.clear();
+    tournaments.forEach((t) => {
+      const bookings = bookingsByTournament.get(t.id) || [];
+      adminEventStorage.set(t.id, {
+        eventMedia: [t.eventPosterPath, t.invitedSlotsPosterPath, t.rulesPosterPath].filter(Boolean),
+        paymentQr: [operations.get(t.id)?.payment_qr_path || ''].filter(Boolean),
+        paymentProofs: bookings.map((booking) => booking.payment_proof_path).filter(Boolean)
+      });
+    });
+
+    const scrims = tournaments.filter((t) => t.eventType !== 'tournament');
+    const tournamentEvents = tournaments.filter((t) => t.eventType === 'tournament');
+    const totalBookings = allAdminBookings.length;
+    const pendingPayments = allAdminBookings.filter(
+      (booking) => booking.entry_fee > 0 && booking.payment_status !== 'paid'
+    ).length;
+
+    const renderAdminEvent = (t: Tournament): string => {
+      const isClosed = ['closed', 'cancelled'].includes(t.status);
+      const details = operations.get(t.id);
+      const room = roomDetails.get(t.id);
+      const paymentQrUrl = paymentQrUrls.get(t.id);
+      const tournamentBookings = bookingsByTournament.get(t.id) || [];
+      const statusClass = isClosed ? 'is-closed' : 'is-open';
+      return `
+        <details class="admin-event">
+          <summary>
+            <span class="admin-event-main">
+              <strong>${esc(t.title)}</strong>
+              <span class="muted small">${esc(t.game)} · ${esc(dateFmt(t.startAt))}</span>
+            </span>
+            <span class="admin-event-stats">
+              <span class="admin-chip">${t.bookedTeams}/${t.maxTeams} teams</span>
+              <span class="admin-chip ${statusClass}">${esc(t.status)}</span>
+              <span class="admin-event-toggle" aria-hidden="true"></span>
+            </span>
+          </summary>
+          <div class="admin-event-body">
+            <div class="admin-event-actions">
+              ${isClosed ? `<button type="button" class="secondary" data-reopen-id="${esc(t.id)}">Reopen</button>` : `<button type="button" class="secondary" data-close-id="${esc(t.id)}">Close bookings</button>`}
+              <button type="button" class="danger" data-delete-event-id="${esc(t.id)}" data-delete-event-title="${esc(t.title)}">Delete ${t.eventType === 'tournament' ? 'tournament' : 'scrim'}</button>
+            </div>
+            <div class="admin-subsection">
+              <h4>Payment and room details</h4>
+              <form class="formgrid" data-operations-form="${esc(t.id)}">
+                <div class="field full">
+                  <label for="paymentQr-${esc(t.id)}">Payment QR image (PNG, JPG, or WebP; max 5 MB)</label>
+                  ${photoUploadMarkup({
+                    id: `paymentQr-${t.id}`,
+                    name: 'paymentQr',
+                    maxBytes: PAYMENT_QR_MAX_BYTES,
+                    alt: 'Selected payment QR preview'
+                  })}
+                  <input name="currentPaymentQrPath" type="hidden" value="${esc(details?.payment_qr_path || '')}">
+                  ${
+                    paymentQrUrl
+                      ? `<div class="payment-qr-current">
+                          <img class="payment-qr-image" src="${esc(paymentQrUrl)}" alt="Current payment QR code">
+                          <label class="remove-qr"><input name="removePaymentQr" type="checkbox"> Remove current QR image</label>
+                        </div>`
+                      : '<p class="muted small">No payment QR image uploaded.</p>'
+                  }
+                </div>
+                <div class="field full"><label>Payment instructions</label><textarea name="paymentInstructions" rows="2" maxlength="2000">${esc(details?.payment_instructions || '')}</textarea></div>
+                <div class="field"><label>Room ID</label><input name="roomId" value="${esc(room?.room_id || '')}" maxlength="100"></div>
+                <div class="field"><label>Room password</label><input name="roomPassword" value="${esc(room?.room_password || '')}" maxlength="100" autocomplete="off"></div>
+                <div class="field full"><div id="operationsNotice-${esc(t.id)}"></div><button type="submit" class="primary">Save payment / room details</button></div>
+              </form>
+            </div>
+            <div class="admin-subsection">
+              <h4>Bookings (${tournamentBookings.length})</h4>
+              ${
+                tournamentBookings.length
+                  ? tournamentBookings.map((booking) => `
+                      <div class="rowitem">
+                        <div><strong>Slot ${booking.slot_number} · ${esc(booking.team_name)}</strong><div class="muted small">${esc(booking.player_email)} · ${esc(booking.phone_number || 'Phone not provided')} · ${esc(booking.game_id)} · ${esc(dateFmt(booking.created_at))}</div>${paymentProofUrls.has(booking.id) ? `<div class="payment-proof-review"><a href="${esc(paymentProofUrls.get(booking.id) || '')}" target="_blank" rel="noopener noreferrer" aria-label="Open full payment proof image"><img src="${esc(paymentProofUrls.get(booking.id) || '')}" alt="Uploaded payment proof for ${esc(booking.team_name)}" loading="lazy" style="display:block;width:150px;max-height:180px;object-fit:contain;border-radius:10px;margin-top:8px;border:1px solid var(--line,#334155)"></a><a href="${esc(paymentProofUrls.get(booking.id) || '')}" target="_blank" rel="noopener noreferrer">View full payment proof</a></div>` : booking.entry_fee > 0 ? '<span class="muted small">Payment proof not submitted</span>' : ''}</div>
+                        ${
+                          booking.entry_fee === 0
+                            ? '<span class="status">Free</span>'
+                            : booking.payment_status === 'paid'
+                              ? `<button type="button" class="secondary" data-booking-payment="${esc(booking.id)}" data-payment-status="unpaid">Mark unpaid · paid</button>`
+                              : paymentProofUrls.has(booking.id)
+                                ? `<button type="button" class="secondary" data-booking-payment="${esc(booking.id)}" data-payment-status="paid">Confirm payment</button>`
+                                : '<span class="status">Awaiting payment proof</span>'
+                        }
+                      </div>
+                    `).join('')
+                  : '<p class="muted small">No bookings yet.</p>'
+              }
+            </div>
+          </div>
+        </details>
+      `;
+    };
+
+    const renderAdminGroup = (label: string, items: Tournament[], emptyText: string): string => `
+      <section class="admin-group" aria-label="${esc(label)}">
+        <div class="admin-group-head">
+          <h3>${esc(label)}</h3>
+          <span class="admin-chip">${items.length}</span>
+        </div>
+        ${items.length ? items.map(renderAdminEvent).join('') : `<div class="admin-empty muted">${esc(emptyText)}</div>`}
+      </section>
+    `;
+
     root.innerHTML = `
       ${notice ? note(notice.message, notice.kind) : ''}
-      <h2>ADMIN DASHBOARD</h2>
-      <p class="muted">Create scrims and tournaments, upload tournament posters, manage payment and room details, and update booking payment status. Tournaments are hosted by the administrator who publishes them.</p>
-      <section class="panel">
-        <h3>Create an event</h3>
+      <header class="admin-head">
+        <div>
+          <h2>ADMIN DASHBOARD</h2>
+          <p class="muted">Create events, then open any scrim or tournament below to manage payments, room details, and bookings.</p>
+        </div>
+        <dl class="admin-stats">
+          <div><dt>Scrims</dt><dd>${scrims.length}</dd></div>
+          <div><dt>Tournaments</dt><dd>${tournamentEvents.length}</dd></div>
+          <div><dt>Bookings</dt><dd>${totalBookings}</dd></div>
+          <div><dt>Pending payments</dt><dd>${pendingPayments}</dd></div>
+        </dl>
+      </header>
+      <details class="admin-event admin-create">
+        <summary>
+          <span class="admin-event-main">
+            <strong>Create an event</strong>
+            <span class="muted small">Publish a new scrim or tournament</span>
+          </span>
+          <span class="admin-event-stats"><span class="admin-event-toggle" aria-hidden="true"></span></span>
+        </summary>
+        <div class="admin-event-body">
         <form id="adminCreateTournament" class="formgrid">
           <div class="field"><label>Event type</label><select name="eventType" id="adminEventType"><option value="scrim">Scrim</option><option value="tournament">Tournament</option></select></div>
           <div class="field"><label>Event name</label><input name="title" maxlength="70" required></div>
@@ -2808,74 +2937,12 @@ async function renderAdmin(
           </div>
           <div class="field full"><div id="adminCreateNotice"></div><button type="submit" class="primary">Publish event</button></div>
         </form>
-      </section>
-      <h3>Manage events (${tournaments.length})</h3>
-        ${
-          !tournaments.length
-            ? '<div class="panel muted">No events created yet.</div>'
-            : tournaments
-                .map((t) => {
-                  const isClosed = ['closed', 'cancelled'].includes(t.status);
-                  const details = operations.get(t.id);
-                  const room = roomDetails.get(t.id);
-                  const paymentQrUrl = paymentQrUrls.get(t.id);
-                  const tournamentBookings = bookingsByTournament.get(t.id) || [];
-                  return `
-                    <section class="panel">
-                      <div class="rowitem">
-                        <div><strong>${esc(t.title)}</strong><div class="muted small">${esc(t.game)} · ${esc(t.status)} · ${t.bookedTeams}/${t.maxTeams} teams</div></div>
-                        <div class="row-actions">
-                          ${isClosed ? `<button type="button" class="secondary" data-reopen-id="${esc(t.id)}">Reopen</button>` : `<button type="button" class="danger" data-close-id="${esc(t.id)}">Close</button>`}
-                        </div>
-                      </div>
-                      <form class="formgrid" data-operations-form="${esc(t.id)}">
-                        <div class="field full">
-                          <label for="paymentQr-${esc(t.id)}">Payment QR image (PNG, JPG, or WebP; max 5 MB)</label>
-                          ${photoUploadMarkup({
-                            id: `paymentQr-${t.id}`,
-                            name: 'paymentQr',
-                            maxBytes: PAYMENT_QR_MAX_BYTES,
-                            alt: 'Selected payment QR preview'
-                          })}
-                          <input name="currentPaymentQrPath" type="hidden" value="${esc(details?.payment_qr_path || '')}">
-                          ${
-                            paymentQrUrl
-                              ? `<div class="payment-qr-current">
-                                  <img class="payment-qr-image" src="${esc(paymentQrUrl)}" alt="Current payment QR code">
-                                  <label class="remove-qr"><input name="removePaymentQr" type="checkbox"> Remove current QR image</label>
-                                </div>`
-                              : '<p class="muted small">No payment QR image uploaded.</p>'
-                          }
-                        </div>
-                        <div class="field full"><label>Payment instructions</label><textarea name="paymentInstructions" rows="2" maxlength="2000">${esc(details?.payment_instructions || '')}</textarea></div>
-                        <div class="field"><label>Room ID</label><input name="roomId" value="${esc(room?.room_id || '')}" maxlength="100"></div>
-                        <div class="field"><label>Room password</label><input name="roomPassword" value="${esc(room?.room_password || '')}" maxlength="100" autocomplete="off"></div>
-                        <div class="field full"><div id="operationsNotice-${esc(t.id)}"></div><button type="submit" class="primary">Save payment / room details</button></div>
-                      </form>
-                      <h4>Bookings (${tournamentBookings.length})</h4>
-                      ${
-                        tournamentBookings.length
-                          ? tournamentBookings.map((booking) => `
-                              <div class="rowitem">
-                                <div><strong>Slot ${booking.slot_number} · ${esc(booking.team_name)}</strong><div class="muted small">${esc(booking.player_email)} · ${esc(booking.phone_number || 'Phone not provided')} · ${esc(booking.game_id)} · ${esc(dateFmt(booking.created_at))}</div>${paymentProofUrls.has(booking.id) ? `<div class="payment-proof-review"><a href="${esc(paymentProofUrls.get(booking.id) || '')}" target="_blank" rel="noopener noreferrer" aria-label="Open full payment proof image"><img src="${esc(paymentProofUrls.get(booking.id) || '')}" alt="Uploaded payment proof for ${esc(booking.team_name)}" loading="lazy" style="display:block;width:150px;max-height:180px;object-fit:contain;border-radius:10px;margin-top:8px;border:1px solid var(--line,#334155)"></a><a href="${esc(paymentProofUrls.get(booking.id) || '')}" target="_blank" rel="noopener noreferrer">View full payment proof</a></div>` : booking.entry_fee > 0 ? '<span class="muted small">Payment proof not submitted</span>' : ''}</div>
-                                ${
-                                  booking.entry_fee === 0
-                                    ? '<span class="status">Free</span>'
-                                    : booking.payment_status === 'paid'
-                                      ? `<button type="button" class="secondary" data-booking-payment="${esc(booking.id)}" data-payment-status="unpaid">Mark unpaid · paid</button>`
-                                      : paymentProofUrls.has(booking.id)
-                                        ? `<button type="button" class="secondary" data-booking-payment="${esc(booking.id)}" data-payment-status="paid">Confirm payment</button>`
-                                        : '<span class="status">Awaiting payment proof</span>'
-                                }
-                              </div>
-                            `).join('')
-                          : '<p class="muted small">No bookings yet.</p>'
-                      }
-                    </section>
-                  `;
-                })
-                .join('')
-        }
+        </div>
+      </details>
+      <div class="admin-groups">
+        ${renderAdminGroup('Scrims', scrims, 'No scrims created yet.')}
+        ${renderAdminGroup('Tournaments', tournamentEvents, 'No tournaments created yet.')}
+      </div>
     `;
 
     wirePhotoUploaders(root);
@@ -3555,7 +3622,7 @@ function bindEvents(): void {
     const closeBtn = target.closest<HTMLButtonElement>('[data-close-id]');
     const closeId = closeBtn?.dataset.closeId;
     if (closeBtn && closeId) {
-      if (!confirm('Close this tournament?')) return;
+      if (!confirm('Close bookings for this event?')) return;
       const isCurrent = capturePageGuard();
       if (!isCurrent()) return;
       await withButtonLoading(closeBtn, 'Closing...', async () => {
@@ -3568,6 +3635,46 @@ function bindEvents(): void {
           if (error) throw error;
           if (!isCurrent()) return;
           showToast('Tournament closed.');
+          await renderAdmin();
+          await loadTournaments();
+        } catch (err) {
+          if (isCurrent()) showToast(appErrorMessage(err), 'error');
+        }
+      });
+      return;
+    }
+
+    const deleteBtn = target.closest<HTMLButtonElement>('[data-delete-event-id]');
+    const deleteId = deleteBtn?.dataset.deleteEventId;
+    if (deleteBtn && deleteId) {
+      const title = deleteBtn.dataset.deleteEventTitle || 'this event';
+      if (!confirm(`Permanently delete "${title}"? All bookings, payment details, and room details for it will be removed. This cannot be undone.`)) return;
+      const isCurrent = capturePageGuard();
+      if (!isCurrent()) return;
+      await withButtonLoading(deleteBtn, 'Deleting...', async () => {
+        try {
+          if (!supabase) throw new Error('Supabase is not configured.');
+          const client = supabase;
+          const storedFiles = adminEventStorage.get(deleteId);
+          const { error } = await client.rpc('delete_event', { p_tournament_id: deleteId });
+          if (error) throw error;
+          if (storedFiles) {
+            const cleanups: [string, string[]][] = [
+              [EVENT_MEDIA_BUCKET, storedFiles.eventMedia],
+              [PAYMENT_QR_BUCKET, storedFiles.paymentQr],
+              [PAYMENT_PROOF_BUCKET, storedFiles.paymentProofs]
+            ];
+            await Promise.all(
+              cleanups
+                .filter(([, paths]) => paths.length)
+                .map(async ([bucket, paths]) => {
+                  const { error: removeError } = await client.storage.from(bucket).remove(paths);
+                  if (removeError) console.error(`Could not remove files from ${bucket}:`, removeError);
+                })
+            );
+          }
+          if (!isCurrent()) return;
+          showToast('Event deleted.');
           await renderAdmin();
           await loadTournaments();
         } catch (err) {
