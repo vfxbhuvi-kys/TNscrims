@@ -1141,7 +1141,7 @@ begin
   if nullif(trim(p_payment_qr_path), '') is not null
     and trim(p_payment_qr_path) !~* (
       '^' || p_tournament_id::text
-      || '/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpe?g|webp)$'
+      || '/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}[.](png|jpe?g|webp)$'
     ) then
     raise exception 'Payment QR images must use a supported file path for this tournament.';
   end if;
