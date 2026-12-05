@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { build } from 'esbuild';
+import { readFile, writeFile } from 'node:fs/promises';
+import { build, transform } from 'esbuild';
 
 const supabaseUrl = process.env.SUPABASE_URL?.trim();
 const supabasePublishableKey = process.env.SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -23,3 +24,9 @@ await build({
     __SUPABASE_PUBLISHABLE_KEY__: JSON.stringify(supabasePublishableKey)
   }
 });
+
+// Minify the shipped stylesheet with the already-installed esbuild dependency.
+const cssPath = path.resolve('public', 'css', 'styles.css');
+const cssSource = await readFile(cssPath, 'utf8');
+const minifiedCss = await transform(cssSource, { loader: 'css', minify: true, target: 'es2020' });
+await writeFile(cssPath, minifiedCss.code);

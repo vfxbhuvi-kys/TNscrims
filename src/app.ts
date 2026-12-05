@@ -44,6 +44,8 @@ let hostLinksEditorGeneration = 0;
 
 const PAYMENT_QR_BUCKET = 'payment-qr';
 const PAYMENT_QR_MAX_BYTES = 5 * 1024 * 1024;
+const PAYMENT_PROOF_BUCKET = 'payment-proofs';
+const PAYMENT_PROOF_MAX_BYTES = 5 * 1024 * 1024;
 const EVENT_MEDIA_BUCKET = 'event-media';
 const EVENT_MEDIA_MAX_BYTES = 5 * 1024 * 1024;
 const ROOM_CODE_RELEASE_WINDOW_MS = 10 * 60 * 1000;
@@ -477,6 +479,16 @@ function eventMediaExtension(file: File): string {
   if (!file.size || file.size > EVENT_MEDIA_MAX_BYTES) {
     throw new Error('Each image must be 5 MB or smaller.');
   }
+  return extension;
+}
+
+function paymentProofExtension(file: File): string {
+  const extensions: Record<string, string> = {
+    'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp'
+  };
+  const extension = extensions[file.type];
+  if (!extension) throw new Error('Choose a PNG, JPG, or WebP payment proof image.');
+  if (!file.size || file.size > PAYMENT_PROOF_MAX_BYTES) throw new Error('The payment proof image must be 5 MB or smaller.');
   return extension;
 }
 
@@ -1225,6 +1237,7 @@ async function renderMyBookings(): Promise<void> {
     const roomDetails = new Map(roomDetailsResult.data.map((item) => [item.tournament_id, item]));
 
     const paymentQrUrls = new Map<string, string>();
+    const paymentProofUrls = new Map<string, string>();
     await Promise.all(
       data
         .filter((booking) => booking.entry_fee > 0)
@@ -1237,6 +1250,15 @@ async function renderMyBookings(): Promise<void> {
           if (error) throw error;
           paymentQrUrls.set(booking.tournament_id, signedUrl.signedUrl);
         })
+    );
+    await Promise.all(
+      data.filter((booking) => booking.payment_proof_path).map(async (booking) => {
+        const { data: signedUrl, error } = await client.storage
+          .from(PAYMENT_PROOF_BUCKET)
+          .createSignedUrl(booking.payment_proof_path, 3600);
+        if (error) throw error;
+        paymentProofUrls.set(booking.id, signedUrl.signedUrl);
+      })
     );
     if (!isCurrent()) return;
 
@@ -1264,6 +1286,7 @@ async function renderMyBookings(): Promise<void> {
       const room = roomDetails.get(booking.tournament_id);
       const isFree = booking.entry_fee === 0;
       const qrUrl = isFree ? '' : paymentQrUrls.get(booking.tournament_id) || '';
+      const proofUrl = paymentProofUrls.get(booking.id) || '';
       return `
         <section class="panel">
           <div class="rowitem">
@@ -1282,7 +1305,8 @@ async function renderMyBookings(): Promise<void> {
                     ? `<div class="payment-qr"><img class="payment-qr-image" src="${esc(qrUrl)}" alt="Payment QR code for ${esc(booking.tournament_title || 'this scrim')}"></div>`
                     : '<p class="muted small">The admin has not uploaded a payment QR image yet.</p>'
                 }
-                ${details?.payment_instructions ? `<p class="payment-instructions">${esc(details.payment_instructions)}</p>` : ''}`
+                ${details?.payment_instructions ? `<p class="payment-instructions">${esc(details.payment_instructions)}</p>` : ''}
+                ${proofUrl ? `<p class="muted small">Payment proof submitted · ${esc(booking.phone_number || '')}</p><a href="${esc(proofUrl)}" target="_blank" rel="noopener noreferrer">View uploaded proof</a>` : `<form class="formgrid" data-payment-proof-form="${esc(booking.id)}"><div class="field"><label>Contact phone number</label><input name="phoneNumber" type="tel" inputmode="tel" minlength="8" maxlength="20" value="${esc(booking.phone_number || '')}" placeholder="Enter phone number" required></div><div class="field"><label>Payment screenshot / proof (PNG, JPG, WebP · max 5 MB)</label><input name="paymentProof" type="file" accept="image/png,image/jpeg,image/webp" required></div><div class="field full"><div id="proofNotice-${esc(booking.id)}"></div><button type="submit" class="primary">Submit payment proof</button></div></form>`}`
           }
           ${
             room?.room_id || room?.room_password
@@ -1298,6 +1322,49 @@ async function renderMyBookings(): Promise<void> {
         </section>
       `;
     }).join('');
+
+    root.querySelectorAll<HTMLFormElement>('[data-payment-proof-form]').forEach((form) => {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (!isCurrent() || !supabase) return;
+        const bookingId = form.dataset.paymentProofForm;
+        const file = form.querySelector<HTMLInputElement>('input[name="paymentProof"]')?.files?.[0];
+        const phone = String(new FormData(form).get('phoneNumber') || '').trim();
+        const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+        if (!bookingId || !file) return;
+        const phoneDigits = phone.replace(/[^0-9]/g, '');
+        if (phoneDigits.length < 8 || phoneDigits.length > 15) {
+          setNotice($(`#proofNotice-${CSS.escape(bookingId)}`), 'Enter a valid phone number including country code if needed.', 'error');
+          return;
+        }
+        await withButtonLoading(submitBtn, 'Uploading...', async () => {
+          let uploadedPath = '';
+          try {
+            const extension = paymentProofExtension(file);
+            uploadedPath = `${userId}/${bookingId}/${crypto.randomUUID()}.${extension}`;
+            const { error: uploadError } = await client.storage.from(PAYMENT_PROOF_BUCKET).upload(
+              uploadedPath, file, { cacheControl: '3600', contentType: file.type, upsert: false }
+            );
+            if (uploadError) throw uploadError;
+            const { error } = await client.rpc('submit_booking_payment_proof', {
+              p_booking_id: bookingId,
+              p_phone_number: phone,
+              p_payment_proof_path: uploadedPath
+            });
+            if (error) throw error;
+            if (!isCurrent()) return;
+            showToast('Payment proof uploaded. Waiting for admin confirmation.');
+            await renderMyBookings();
+          } catch (err) {
+            if (uploadedPath) {
+              const { error: cleanupError } = await client.storage.from(PAYMENT_PROOF_BUCKET).remove([uploadedPath]);
+              if (cleanupError) console.error('Could not clean up rejected payment proof upload:', cleanupError);
+            }
+            if (isCurrent()) setNotice($(`#proofNotice-${CSS.escape(bookingId)}`), appErrorMessage(err), 'error');
+          }
+        });
+      });
+    });
   } catch (err) {
     if (isCurrent()) {
       root.innerHTML = `<div class="panel">${note(appErrorMessage(err), 'error')}</div>`;
@@ -1710,6 +1777,7 @@ async function renderAdmin(
     const operations = new Map(operationsData.map((item) => [item.tournament_id, item]));
     const roomDetails = new Map(roomDetailsData.map((item) => [item.tournament_id, item]));
     const paymentQrUrls = new Map<string, string>();
+    const paymentProofUrls = new Map<string, string>();
     await Promise.all(
       operationsData
         .filter((item) => item.payment_qr_path)
@@ -1721,6 +1789,14 @@ async function renderAdmin(
           paymentQrUrls.set(item.tournament_id, signedUrl.signedUrl);
         })
     );
+    const allAdminBookings = Array.from(bookingsByTournament.values()).flat();
+    await Promise.all(allAdminBookings.filter((booking) => booking.payment_proof_path).map(async (booking) => {
+      const { data: signedUrl, error } = await client.storage
+        .from(PAYMENT_PROOF_BUCKET)
+        .createSignedUrl(booking.payment_proof_path, 3600);
+      if (error) throw error;
+      paymentProofUrls.set(booking.id, signedUrl.signedUrl);
+    }));
     if (!isCurrent()) return;
 
     root.innerHTML = `
@@ -1796,11 +1872,15 @@ async function renderAdmin(
                         tournamentBookings.length
                           ? tournamentBookings.map((booking) => `
                               <div class="rowitem">
-                                <div><strong>Slot ${booking.slot_number} · ${esc(booking.team_name)}</strong><div class="muted small">${esc(booking.player_email)} · ${esc(booking.game_id)} · ${esc(dateFmt(booking.created_at))}</div></div>
+                                <div><strong>Slot ${booking.slot_number} · ${esc(booking.team_name)}</strong><div class="muted small">${esc(booking.player_email)} · ${esc(booking.phone_number || 'Phone not provided')} · ${esc(booking.game_id)} · ${esc(dateFmt(booking.created_at))}</div>${paymentProofUrls.has(booking.id) ? `<div class="payment-proof-review"><a href="${esc(paymentProofUrls.get(booking.id) || '')}" target="_blank" rel="noopener noreferrer" aria-label="Open full payment proof image"><img src="${esc(paymentProofUrls.get(booking.id) || '')}" alt="Uploaded payment proof for ${esc(booking.team_name)}" loading="lazy" style="display:block;width:150px;max-height:180px;object-fit:contain;border-radius:10px;margin-top:8px;border:1px solid var(--line,#334155)"></a><a href="${esc(paymentProofUrls.get(booking.id) || '')}" target="_blank" rel="noopener noreferrer">View full payment proof</a></div>` : booking.entry_fee > 0 ? '<span class="muted small">Payment proof not submitted</span>' : ''}</div>
                                 ${
                                   booking.entry_fee === 0
                                     ? '<span class="status">Free</span>'
-                                    : `<button type="button" class="secondary" data-booking-payment="${esc(booking.id)}" data-payment-status="${booking.payment_status === 'paid' ? 'unpaid' : 'paid'}">Mark ${booking.payment_status === 'paid' ? 'unpaid' : 'paid'} · ${esc(booking.payment_status)}</button>`
+                                    : booking.payment_status === 'paid'
+                                      ? `<button type="button" class="secondary" data-booking-payment="${esc(booking.id)}" data-payment-status="unpaid">Mark unpaid · paid</button>`
+                                      : paymentProofUrls.has(booking.id)
+                                        ? `<button type="button" class="secondary" data-booking-payment="${esc(booking.id)}" data-payment-status="paid">Confirm payment</button>`
+                                        : '<span class="status">Awaiting payment proof</span>'
                                 }
                               </div>
                             `).join('')

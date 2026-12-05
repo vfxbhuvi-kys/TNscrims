@@ -171,6 +171,9 @@ type BookingRow = {
   game_id: string;
   status: 'confirmed';
   payment_status: 'unpaid' | 'paid';
+  phone_number: string;
+  payment_proof_path: string;
+  payment_proof_submitted_at: string | null;
   entry_fee: number;
   slot_number: number;
   booker_name: string;
@@ -324,6 +327,10 @@ export interface Database {
       };
       set_booking_payment_status: {
         Args: { p_booking_id: string; p_payment_status: 'paid' | 'unpaid' };
+        Returns: undefined;
+      };
+      submit_booking_payment_proof: {
+        Args: { p_booking_id: string; p_phone_number: string; p_payment_proof_path: string };
         Returns: undefined;
       };
       set_tournament_status: {
