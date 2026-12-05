@@ -33,6 +33,7 @@ let filter: GameFilter = 'All';
 let eventFilter: 'all' | EventType = 'all';
 let activePage: PageName = 'home';
 let myBookingsRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let myBookingsCountdownTimer: ReturnType<typeof setInterval> | null = null;
 let navigationTransitionTimer: ReturnType<typeof setTimeout> | null = null;
 let scrollRevealObserver: IntersectionObserver | null = null;
 let sessionGeneration = 0;
@@ -41,6 +42,7 @@ let tournamentLoadError: string | null = null;
 let pendingSlotBooking: { tournament: Tournament; slotNumber: number } | null = null;
 let hostDetailsRequestGeneration = 0;
 let hostLinksEditorGeneration = 0;
+let slotBookingModalGeneration = 0;
 
 const PAYMENT_QR_BUCKET = 'payment-qr';
 const PAYMENT_QR_MAX_BYTES = 5 * 1024 * 1024;
@@ -58,6 +60,7 @@ function dismissModal(): void {
   if ($('#authForm')) pendingSlotBooking = null;
   hostDetailsRequestGeneration += 1;
   hostLinksEditorGeneration += 1;
+  slotBookingModalGeneration += 1;
   closeModal();
 }
 
@@ -86,11 +89,15 @@ function isSupabaseSchemaError(err: unknown): boolean {
 }
 
 function appErrorMessage(err: unknown): string {
+  const message = getErrorMessage(err);
   if (isSupabaseSchemaError(err)) {
     const code = getSupabaseErrorCode(err);
-    return `Supabase reported a schema error${code ? ` (${code})` : ''}. Refresh this page; if it continues, confirm the latest migrations were applied to this project. Details: ${getErrorMessage(err)}`;
+    return `Supabase reported a schema error${code ? ` (${code})` : ''}. Refresh this page; if it continues, confirm the latest migrations were applied to this project. Details: ${message}`;
   }
-  return getErrorMessage(err);
+  if (/bucket not found/i.test(message)) {
+    return 'Payment storage bucket is not configured in Supabase yet. Run the SQL migration supabase/migrations/20261205125000_booking_modal_payment_proof.sql in your Supabase SQL Editor.';
+  }
+  return message;
 }
 
 function validateChannelUrl(value: string, channel: 'YouTube' | 'Instagram'): string {
@@ -210,9 +217,13 @@ function renderAuth(): void {
     if (authBtn) {
       authBtn.title = 'Setup required';
     }
-    if (userLabel) userLabel.textContent = 'Preview mode';
+    if (userLabel) {
+      userLabel.textContent = 'Preview mode';
+      userLabel.classList.remove('hidden');
+    }
     if (adminNav) adminNav.classList.add('hidden');
     accountMenu?.classList.add('hidden');
+    renderPlayerHub();
     return;
   }
 
@@ -241,6 +252,7 @@ function renderAuth(): void {
   if (!isLoggedIn) setAccountMenuOpen(false);
   if (userLabel) {
     userLabel.textContent = isLoggedIn ? displayName : '';
+    userLabel.classList.toggle('hidden', !isLoggedIn);
   }
   if (adminNav) {
     adminNav.classList.toggle('hidden', !(userData && ['admin', 'owner'].includes(userData.role)));
@@ -249,6 +261,145 @@ function renderAuth(): void {
   const ownerNav = $('#ownerNav');
   if (ownerNav) ownerNav.classList.toggle('hidden', userData?.role !== 'owner');
   profileOwner?.classList.toggle('hidden', userData?.role !== 'owner');
+  renderPlayerHub();
+}
+
+function renderPlayerHub(): void {
+  const hub = $('#playerHub');
+  if (!hub) return;
+
+  if (!configured || !currentUser) {
+    hub.classList.add('hidden');
+    hub.innerHTML = '';
+    return;
+  }
+
+  const displayName = getDisplayName();
+  const role = userData?.role || 'player';
+  const roleLabel = role.charAt(0).toUpperCase() + role.slice(1);
+  const openEvents = allTournaments.filter((event) => event.status === 'open').length;
+  const tournamentCount = allTournaments.filter(
+    (event) => event.eventType === 'tournament' && event.status === 'open'
+  ).length;
+  const canHost = ['host', 'admin', 'owner'].includes(role);
+  const canAdmin = ['admin', 'owner'].includes(role);
+
+  hub.classList.remove('hidden');
+  hub.innerHTML = `
+    <div class="player-hub-card">
+      <div class="player-hub-top">
+        <div class="player-hub-identity">
+          <div class="player-hub-avatar" aria-hidden="true">${esc(getProfileInitial(displayName))}</div>
+          <div>
+            <div class="player-hub-eyebrow">
+              <span class="live-indicator" aria-hidden="true"></span>
+              <span>PLAYER HUB</span>
+              <span class="player-hub-role">${esc(roleLabel)}</span>
+            </div>
+            <h3>Welcome back, ${esc(displayName)}</h3>
+          </div>
+        </div>
+        <div class="player-hub-actions">
+          <button type="button" class="secondary player-hub-btn" id="hubEditNameBtn">Edit name</button>
+          <button type="button" class="primary player-hub-btn" data-hub-page="mybookings">My bookings</button>
+          ${canHost ? '<button type="button" class="secondary player-hub-btn" data-hub-page="host">Host hub</button>' : ''}
+          ${canAdmin ? '<button type="button" class="secondary player-hub-btn" data-hub-page="admin">Admin panel</button>' : ''}
+        </div>
+      </div>
+      <div class="player-hub-shortcuts" aria-label="Quick event filters">
+        <span class="muted small">Quick jump:</span>
+        <button type="button" class="hub-shortcut-chip" data-hub-filter="All" data-hub-event="all">Open lobbies (${openEvents})</button>
+        <button type="button" class="hub-shortcut-chip" data-hub-filter="PUBG Mobile" data-hub-event="all">PUBG Mobile</button>
+        <button type="button" class="hub-shortcut-chip" data-hub-filter="Free Fire" data-hub-event="all">Free Fire</button>
+        <button type="button" class="hub-shortcut-chip" data-hub-filter="All" data-hub-event="tournament">Tournaments (${tournamentCount})</button>
+      </div>
+    </div>
+  `;
+
+  $('#hubEditNameBtn')?.addEventListener('click', openDisplayNameEditor);
+
+  hub.querySelectorAll<HTMLButtonElement>('[data-hub-page]').forEach((btn) => {
+    btn.onclick = () => navigate((btn.dataset.hubPage as PageName) || 'mybookings');
+  });
+
+  hub.querySelectorAll<HTMLButtonElement>('[data-hub-filter]').forEach((btn) => {
+    btn.onclick = () => {
+      const nextGame = (btn.dataset.hubFilter as GameFilter) || 'All';
+      const nextEvent = btn.dataset.hubEvent === 'tournament' ? 'tournament' : 'all';
+      filter = nextGame;
+      eventFilter = nextEvent;
+      $$('[data-filter]').forEach((x) => x.classList.toggle('active', x.dataset.filter === nextGame));
+      $$('[data-event-filter]').forEach((x) =>
+        x.classList.toggle('active', x.dataset.eventFilter === nextEvent)
+      );
+      renderTournaments();
+      $('#tournaments')?.scrollIntoView({ behavior: 'smooth' });
+    };
+  });
+}
+
+function openDisplayNameEditor(): void {
+  if (!currentUser || !supabase) {
+    openAuth('login');
+    return;
+  }
+
+  const currentName = getDisplayName();
+  showModal(
+    'Edit player name',
+    `
+      <form id="displayNameForm">
+        <div class="field">
+          <label for="displayNameInput">Display name</label>
+          <input id="displayNameInput" name="displayName" maxlength="40" value="${esc(currentName)}" required>
+        </div>
+        <div id="displayNameNotice"></div>
+        <button type="submit" class="primary" style="width:100%;margin-top:14px">Save name</button>
+      </form>
+    `
+  );
+
+  const form = $<HTMLFormElement>('#displayNameForm');
+  const input = $<HTMLInputElement>('#displayNameInput');
+  input?.focus();
+  input?.select();
+
+  if (!form) return;
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const nextName = String(new FormData(form).get('displayName') || '').trim();
+    if (!nextName || nextName.length > 40) {
+      setNotice($('#displayNameNotice'), 'Enter a display name between 1 and 40 characters.', 'error');
+      return;
+    }
+
+    await withButtonLoading(submitBtn, 'Saving...', async () => {
+      try {
+        if (!supabase || !currentUser) throw new Error('Please sign in first.');
+        const { error: profileError } = await supabase
+          .from('profiles')
+          .update({
+            display_name: nextName,
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', currentUser.id);
+        if (profileError) throw profileError;
+
+        const { error: authError } = await supabase.auth.updateUser({
+          data: { display_name: nextName }
+        });
+        if (authError) console.warn('Could not sync auth display_name metadata:', authError);
+
+        if (userData) userData.displayName = nextName;
+        renderAuth();
+        dismissModal();
+        showToast('Display name updated.');
+      } catch (err) {
+        setNotice($('#displayNameNotice'), appErrorMessage(err), 'error');
+      }
+    });
+  };
 }
 
 function openAuth(mode: 'login' | 'register' = 'login'): void {
@@ -468,6 +619,219 @@ async function loadTournaments(): Promise<void> {
   }
 }
 
+function photoUploadMarkup(options: {
+  id?: string;
+  name: string;
+  accept?: string;
+  required?: boolean;
+  maxBytes?: number;
+  placeholder?: string;
+  alt?: string;
+}): string {
+  const {
+    id,
+    name,
+    accept = 'image/png,image/jpeg,image/webp',
+    required = false,
+    maxBytes = EVENT_MEDIA_MAX_BYTES,
+    placeholder = 'No file selected',
+    alt = 'Selected image preview'
+  } = options;
+  return `
+    <div class="photo-upload" data-photo-upload>
+      <input
+        ${id ? `id="${esc(id)}"` : ''}
+        class="photo-upload-input"
+        name="${esc(name)}"
+        type="file"
+        accept="${esc(accept)}"
+        ${required ? 'required' : ''}
+        data-max-bytes="${maxBytes}"
+      >
+      <div class="photo-upload-preview" aria-hidden="true">
+        <div class="photo-upload-preview-inner">
+          <div class="photo-upload-preview-frame">
+            <img class="photo-upload-thumb" alt="${esc(alt)}">
+          </div>
+        </div>
+      </div>
+      <div class="photo-upload-bar">
+        <button type="button" class="photo-upload-btn" data-photo-upload-trigger>
+          <span class="photo-upload-btn-label">Choose</span>
+          <span class="photo-upload-spinner" aria-hidden="true"></span>
+        </button>
+        <span class="photo-upload-filename" data-photo-upload-name data-placeholder="${esc(placeholder)}">${esc(placeholder)}</span>
+      </div>
+      <p class="photo-upload-error hidden" role="alert" data-photo-upload-error></p>
+      <div class="photo-upload-progress" aria-hidden="true"><span class="photo-upload-progress-fill"></span></div>
+    </div>
+  `;
+}
+
+function wirePhotoUploaders(container: ParentNode | null): void {
+  if (!container) return;
+  const uploaders = container.querySelectorAll<HTMLElement>('[data-photo-upload]');
+  const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+  uploaders.forEach((root) => {
+    if (root.dataset.photoUploadWired === 'true') return;
+    root.dataset.photoUploadWired = 'true';
+
+    const input = root.querySelector<HTMLInputElement>('.photo-upload-input');
+    const trigger = root.querySelector<HTMLButtonElement>('[data-photo-upload-trigger]');
+    const labelEl = root.querySelector<HTMLElement>('.photo-upload-btn-label');
+    const nameEl = root.querySelector<HTMLElement>('[data-photo-upload-name]');
+    const errorEl = root.querySelector<HTMLElement>('[data-photo-upload-error]');
+    const thumb = root.querySelector<HTMLImageElement>('.photo-upload-thumb');
+    const previewWrap = root.querySelector<HTMLElement>('.photo-upload-preview');
+    const progressFill = root.querySelector<HTMLElement>('.photo-upload-progress-fill');
+    if (!input || !trigger || !labelEl || !nameEl || !thumb) return;
+
+    const placeholder = nameEl.dataset.placeholder || 'No file selected';
+    const maxBytes = Number(input.dataset.maxBytes || EVENT_MEDIA_MAX_BYTES);
+    let activeObjectUrl = '';
+    let generation = 0;
+
+    const revokeActiveUrl = (): void => {
+      if (activeObjectUrl) {
+        URL.revokeObjectURL(activeObjectUrl);
+        activeObjectUrl = '';
+      }
+    };
+
+    const setError = (message: string): void => {
+      if (!errorEl) return;
+      errorEl.textContent = message;
+      errorEl.classList.toggle('hidden', !message);
+    };
+
+    const resetState = (clearInput = false): void => {
+      generation += 1;
+      revokeActiveUrl();
+      if (clearInput) input.value = '';
+      root.classList.remove('is-uploading', 'is-ready');
+      labelEl.textContent = 'Choose';
+      nameEl.textContent = placeholder;
+      nameEl.classList.remove('has-file');
+      thumb.removeAttribute('src');
+      previewWrap?.setAttribute('aria-hidden', 'true');
+      trigger.disabled = false;
+    };
+
+    const loadSelectedFile = async (file: File | undefined): Promise<void> => {
+      setError('');
+      if (!file) {
+        resetState(false);
+        return;
+      }
+      if (!allowedTypes.has(file.type)) {
+        resetState(true);
+        setError('Choose a PNG, JPG, or WebP image.');
+        return;
+      }
+      if (!file.size || file.size > maxBytes) {
+        resetState(true);
+        setError('Each image must be 5 MB or smaller.');
+        return;
+      }
+
+      const currentGeneration = ++generation;
+      revokeActiveUrl();
+      const nextUrl = URL.createObjectURL(file);
+      activeObjectUrl = nextUrl;
+
+      root.classList.remove('is-ready');
+      root.classList.add('is-uploading');
+      previewWrap?.setAttribute('aria-hidden', 'true');
+      trigger.disabled = true;
+      labelEl.textContent = 'Uploading…';
+      nameEl.textContent = file.name;
+      nameEl.classList.add('has-file');
+
+      if (progressFill) {
+        progressFill.style.transition = 'none';
+        progressFill.style.width = '0%';
+        void progressFill.offsetWidth;
+        progressFill.style.transition = reducedMotion
+          ? 'none'
+          : 'width 420ms cubic-bezier(0.22, 1, 0.36, 1)';
+        progressFill.style.width = '100%';
+      }
+
+      const imageLoad = new Promise<void>((resolve, reject) => {
+        const loader = new Image();
+        loader.onload = () => resolve();
+        loader.onerror = () => reject(new Error('Could not preview the selected image.'));
+        loader.src = nextUrl;
+      });
+      const minTransition = reducedMotion
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => window.setTimeout(resolve, 440));
+
+      try {
+        await Promise.all([imageLoad, minTransition]);
+        if (currentGeneration !== generation || !root.isConnected) return;
+        thumb.src = nextUrl;
+        root.classList.remove('is-uploading');
+        root.classList.add('is-ready');
+        previewWrap?.setAttribute('aria-hidden', 'false');
+        labelEl.textContent = 'Replace';
+        trigger.disabled = false;
+      } catch (err) {
+        if (currentGeneration !== generation || !root.isConnected) return;
+        resetState(true);
+        setError(appErrorMessage(err));
+      }
+    };
+
+    trigger.addEventListener('click', () => {
+      if (!trigger.disabled) input.click();
+    });
+
+    input.addEventListener('change', () => {
+      void loadSelectedFile(input.files?.[0]);
+    });
+
+    root.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      if (!trigger.disabled) root.classList.add('is-dragover');
+    });
+
+    root.addEventListener('dragleave', (event) => {
+      if (!root.contains(event.relatedTarget as Node | null)) {
+        root.classList.remove('is-dragover');
+      }
+    });
+
+    root.addEventListener('drop', (event) => {
+      event.preventDefault();
+      root.classList.remove('is-dragover');
+      if (trigger.disabled) return;
+      const droppedFile = event.dataTransfer?.files?.[0];
+      if (!droppedFile) return;
+      try {
+        const transfer = new DataTransfer();
+        transfer.items.add(droppedFile);
+        input.files = transfer.files;
+      } catch {
+        setError('Use Choose to select an image file.');
+        return;
+      }
+      if (input.files?.[0]) {
+        void loadSelectedFile(input.files[0]);
+      }
+    });
+
+    input.form?.addEventListener('reset', () => {
+      window.setTimeout(() => {
+        setError('');
+        resetState(false);
+      }, 0);
+    });
+  });
+}
+
 function eventMediaExtension(file: File): string {
   const extensions: Record<string, string> = {
     'image/jpeg': 'jpg',
@@ -528,17 +892,283 @@ function hostLogoMarkup(path: string, hostName: string, className = 'host-logo')
       )}</span>`;
 }
 
-function eventPosterMarkup(path: string, label: string): string {
-  const url = publicMediaUrl(path);
-  if (!url) {
-    return `<figure class="event-poster-card"><div class="event-poster-placeholder">${esc(label)}</div></figure>`;
-  }
+interface MotionPosterItem {
+  url: string;
+  label: string;
+  shortLabel: string;
+}
+
+function tournamentPostersList(tournament: Tournament): MotionPosterItem[] {
+  const entries: Array<[string, string, string]> = [
+    [tournament.eventPosterPath, 'Tournament Poster', 'Tournament'],
+    [tournament.invitedSlotsPosterPath, 'Invited Slots Poster', 'Invited Slots'],
+    [tournament.rulesPosterPath, 'Rules & Regulations', 'Rules']
+  ];
+  return entries
+    .map(([path, label, shortLabel]) => ({ url: publicMediaUrl(path), label, shortLabel }))
+    .filter((item): item is MotionPosterItem => Boolean(item.url));
+}
+
+function motionPosterMarkup(
+  posters: MotionPosterItem[],
+  options: { compact?: boolean } = {}
+): string {
+  if (!posters.length) return '';
+  const { compact = false } = options;
+  const total = posters.length;
+
   return `
-    <figure class="event-poster-card">
-      <img src="${esc(url)}" alt="${esc(label)}" loading="lazy">
-      <figcaption>${esc(label)}</figcaption>
-    </figure>
+    <div
+      class="motion-poster-stage ${compact ? 'is-compact' : 'is-modal'} ${total === 1 ? 'is-single' : ''}"
+      data-motion-posters
+      tabindex="0"
+      aria-roledescription="carousel"
+      aria-label="Event motion posters"
+    >
+      <div class="motion-poster-head">
+        <span class="motion-poster-kicker">MOTION POSTERS</span>
+        <span class="motion-poster-active-title" data-mp-active-title>${esc(posters[0].label)}</span>
+        <span class="motion-poster-counter" data-mp-counter>1 / ${total}</span>
+      </div>
+      <div class="motion-poster-track">
+        ${posters
+          .map(
+            (poster, index) => `
+              <div
+                class="motion-poster-slide ${index === 0 ? 'is-active' : index === 1 ? 'is-next' : index === total - 1 ? 'is-prev' : 'is-hidden'}"
+                data-mp-slide="${index}"
+                data-mp-label="${esc(poster.label)}"
+              >
+                <button
+                  type="button"
+                  class="motion-poster-card-btn"
+                  data-mp-open="${index}"
+                  aria-label="${esc(poster.label)}"
+                >
+                  <img src="${esc(poster.url)}" alt="${esc(poster.label)}" loading="lazy">
+                  <span class="motion-poster-pill">${esc(poster.shortLabel)}</span>
+                </button>
+              </div>
+            `
+          )
+          .join('')}
+      </div>
+      ${
+        total > 1
+          ? `<div class="motion-poster-controls">
+              <button type="button" class="motion-poster-arrow" data-mp-prev aria-label="Previous poster">‹</button>
+              <div class="motion-poster-tabs" role="tablist" aria-label="Choose poster">
+                ${posters
+                  .map(
+                    (poster, index) => `
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected="${index === 0 ? 'true' : 'false'}"
+                        class="motion-poster-tab ${index === 0 ? 'active' : ''}"
+                        data-mp-goto="${index}"
+                      >${esc(poster.shortLabel)}</button>
+                    `
+                  )
+                  .join('')}
+              </div>
+              <button type="button" class="motion-poster-arrow" data-mp-next aria-label="Next poster">›</button>
+            </div>`
+          : ''
+      }
+    </div>
   `;
+}
+
+function openPosterLightbox(url: string, label: string): void {
+  const existing = $('#posterLightbox');
+  existing?.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'posterLightbox';
+  overlay.className = 'poster-lightbox';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', label);
+  overlay.innerHTML = `
+    <div class="poster-lightbox-dialog">
+      <div class="poster-lightbox-head">
+        <strong>${esc(label)}</strong>
+        <button type="button" class="close poster-lightbox-close" aria-label="Close poster preview">×</button>
+      </div>
+      <img class="poster-lightbox-img" src="${esc(url)}" alt="${esc(label)}">
+    </div>
+  `;
+
+  const close = (): void => {
+    document.removeEventListener('keydown', onKeyDown);
+    overlay.remove();
+  };
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape') close();
+  };
+
+  overlay.addEventListener('click', (event) => {
+    if (event.target === overlay || (event.target as HTMLElement | null)?.closest('.poster-lightbox-close')) {
+      close();
+    }
+  });
+  document.addEventListener('keydown', onKeyDown);
+  document.body.appendChild(overlay);
+  overlay.querySelector<HTMLButtonElement>('.poster-lightbox-close')?.focus();
+}
+
+function wireMotionPosters(container: ParentNode | null): void {
+  if (!container) return;
+  const stages = container.querySelectorAll<HTMLElement>('[data-motion-posters]');
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+  stages.forEach((stage) => {
+    if (stage.dataset.motionPostersWired === 'true') return;
+    stage.dataset.motionPostersWired = 'true';
+
+    const slides = Array.from(stage.querySelectorAll<HTMLElement>('[data-mp-slide]'));
+    const tabs = Array.from(stage.querySelectorAll<HTMLButtonElement>('[data-mp-goto]'));
+    const titleEl = stage.querySelector<HTMLElement>('[data-mp-active-title]');
+    const counterEl = stage.querySelector<HTMLElement>('[data-mp-counter]');
+    const total = slides.length;
+    if (!total) return;
+
+    let activeIndex = 0;
+    let paused = false;
+    let autoTimer: number | null = null;
+    let touchStartX: number | null = null;
+
+    const applyIndex = (nextIndex: number): void => {
+      activeIndex = ((nextIndex % total) + total) % total;
+      const prevIndex = (activeIndex - 1 + total) % total;
+      const nextPosIndex = (activeIndex + 1) % total;
+
+      slides.forEach((slide, idx) => {
+        slide.classList.remove('is-active', 'is-prev', 'is-next', 'is-hidden');
+        if (idx === activeIndex) {
+          slide.classList.add('is-active');
+        } else if (total === 2) {
+          slide.classList.add('is-next');
+        } else if (idx === prevIndex) {
+          slide.classList.add('is-prev');
+        } else if (idx === nextPosIndex) {
+          slide.classList.add('is-next');
+        } else {
+          slide.classList.add('is-hidden');
+        }
+      });
+
+      tabs.forEach((tab, idx) => {
+        const selected = idx === activeIndex;
+        tab.classList.toggle('active', selected);
+        tab.setAttribute('aria-selected', String(selected));
+      });
+
+      const activeSlide = slides[activeIndex];
+      if (titleEl && activeSlide) titleEl.textContent = activeSlide.dataset.mpLabel || '';
+      if (counterEl) counterEl.textContent = `${activeIndex + 1} / ${total}`;
+    };
+
+    const stopAuto = (): void => {
+      if (autoTimer !== null) {
+        window.clearInterval(autoTimer);
+        autoTimer = null;
+      }
+    };
+
+    const startAuto = (): void => {
+      stopAuto();
+      if (reducedMotion || total <= 1) return;
+      autoTimer = window.setInterval(() => {
+        if (!stage.isConnected) {
+          stopAuto();
+          return;
+        }
+        if (!paused && !document.hidden) applyIndex(activeIndex + 1);
+      }, 3400);
+    };
+
+    slides.forEach((slide, idx) => {
+      const btn = slide.querySelector<HTMLButtonElement>('[data-mp-open]');
+      btn?.addEventListener('click', () => {
+        if (idx !== activeIndex) {
+          applyIndex(idx);
+          startAuto();
+          return;
+        }
+        const img = slide.querySelector<HTMLImageElement>('img');
+        if (img?.src) openPosterLightbox(img.src, slide.dataset.mpLabel || 'Event poster');
+      });
+    });
+
+    stage.querySelector<HTMLButtonElement>('[data-mp-prev]')?.addEventListener('click', () => {
+      applyIndex(activeIndex - 1);
+      startAuto();
+    });
+    stage.querySelector<HTMLButtonElement>('[data-mp-next]')?.addEventListener('click', () => {
+      applyIndex(activeIndex + 1);
+      startAuto();
+    });
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const target = Number(tab.dataset.mpGoto);
+        if (Number.isInteger(target)) {
+          applyIndex(target);
+          startAuto();
+        }
+      });
+    });
+
+    stage.addEventListener('keydown', (event) => {
+      if (total <= 1) return;
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        applyIndex(activeIndex - 1);
+        startAuto();
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        applyIndex(activeIndex + 1);
+        startAuto();
+      }
+    });
+
+    stage.addEventListener('mouseenter', () => {
+      paused = true;
+    });
+    stage.addEventListener('mouseleave', () => {
+      paused = false;
+    });
+    stage.addEventListener('focusin', () => {
+      paused = true;
+    });
+    stage.addEventListener('focusout', () => {
+      paused = false;
+    });
+    stage.addEventListener(
+      'touchstart',
+      (event) => {
+        touchStartX = event.changedTouches[0]?.clientX ?? null;
+      },
+      { passive: true }
+    );
+    stage.addEventListener(
+      'touchend',
+      (event) => {
+        if (touchStartX === null || total <= 1) return;
+        const deltaX = (event.changedTouches[0]?.clientX ?? touchStartX) - touchStartX;
+        touchStartX = null;
+        if (Math.abs(deltaX) > 36) {
+          applyIndex(activeIndex + (deltaX < 0 ? 1 : -1));
+          startAuto();
+        }
+      },
+      { passive: true }
+    );
+
+    applyIndex(0);
+    startAuto();
+  });
 }
 
 function applicationChannelLink(url: string, label: string): string {
@@ -562,13 +1192,46 @@ function applicationWhatsAppLink(phone: string): string {
       : `WhatsApp: ${contact}`;
 }
 
+interface HostDirectoryEntry {
+  hostId: string;
+  hostName: string;
+  hostLogoPath: string;
+  artworkUrl: string;
+  eventCount: number;
+  primaryGame: Tournament['game'];
+}
+
 function renderHostDirectory(): void {
   const hostGrid = $('#hostGrid');
   if (!hostGrid) return;
 
-  const hosts = new Map<string, Tournament>();
+  const hosts = new Map<string, HostDirectoryEntry>();
   allTournaments.forEach((tournament) => {
-    if (!hosts.has(tournament.hostId)) hosts.set(tournament.hostId, tournament);
+    const existing = hosts.get(tournament.hostId);
+    const posterUrl = publicMediaUrl(tournament.eventPosterPath);
+    if (!existing) {
+      const fallbackArt =
+        tournament.game === 'Free Fire'
+          ? './images/free-fire-game.png'
+          : './images/pubg-mobile-game.png';
+      hosts.set(tournament.hostId, {
+        hostId: tournament.hostId,
+        hostName: tournament.hostName,
+        hostLogoPath: tournament.hostLogoPath,
+        artworkUrl: posterUrl || publicMediaUrl(tournament.hostLogoPath) || fallbackArt,
+        eventCount: 1,
+        primaryGame: tournament.game
+      });
+      return;
+    }
+
+    existing.eventCount += 1;
+    if (!existing.hostLogoPath && tournament.hostLogoPath) {
+      existing.hostLogoPath = tournament.hostLogoPath;
+    }
+    if (posterUrl && existing.artworkUrl.startsWith('./images/')) {
+      existing.artworkUrl = posterUrl;
+    }
   });
 
   const sortedHosts = Array.from(hosts.values()).sort((a, b) =>
@@ -580,19 +1243,30 @@ function renderHostDirectory(): void {
   }
 
   hostGrid.innerHTML = sortedHosts
-    .map(
-      (host) => `
-        <article class="host-card">
-          ${hostLogoMarkup(host.hostLogoPath, host.hostName)}
-          <button
-            type="button"
-            class="host-book-button"
-            data-host-id="${esc(host.hostId)}"
-            aria-label="View events from ${esc(host.hostName || 'community host')}"
-          >${esc(host.hostName || 'Community host')}</button>
-        </article>
-      `
-    )
+    .map((host) => {
+      const displayName = host.hostName || 'Community host';
+      const gameClass = host.primaryGame === 'Free Fire' ? 'is-freefire' : 'is-pubg';
+      const eventLabel = `${host.eventCount} ${host.eventCount === 1 ? 'event' : 'events'}`;
+      return `
+        <button
+          type="button"
+          class="host-card ${gameClass}"
+          data-host-id="${esc(host.hostId)}"
+          aria-label="View events from ${esc(displayName)}"
+        >
+          <span class="host-card-art" aria-hidden="true">
+            <img src="${esc(host.artworkUrl)}" alt="" loading="lazy" decoding="async">
+            <span class="host-card-scrim"></span>
+          </span>
+          <span class="host-card-meta">${esc(eventLabel)}</span>
+          <span class="host-card-identity">
+            ${hostLogoMarkup(host.hostLogoPath, displayName)}
+            <span class="host-card-name">${esc(displayName)}</span>
+          </span>
+          <span class="host-card-cta">View events <span class="host-card-arrow" aria-hidden="true">→</span></span>
+        </button>
+      `;
+    })
     .join('');
 }
 
@@ -977,7 +1651,7 @@ function renderTournaments(): void {
   }
 
   grid.innerHTML = list
-    .map((t) => {
+    .map((t, index) => {
       const startDate = new Date(t.startAt);
       const schedule = Number.isNaN(startDate.getTime())
         ? { date: 'To be announced', day: 'To be announced', time: 'To be announced' }
@@ -996,14 +1670,15 @@ function renderTournaments(): void {
       const isFull = t.status === 'full';
       const bookingLabel = isFull ? 'View Slots' : 'Book Slot';
       const bookingAction = isFull ? 'View slots for' : 'Book a slot for';
+      const posters = tournamentPostersList(t);
 
       return `
-        <article class="card tournament-card">
+        <article class="card tournament-card" style="--card-index:${index}">
           <div class="cardtop">
             <span class="game">${t.eventType === 'scrim' ? 'SCRIM' : 'TOURNAMENT'} · ${esc(t.game || 'ESPORTS').toUpperCase()}</span>
             <span class="status ${t.status === 'full' ? 'full' : ''}">${esc(t.status || 'open')}</span>
           </div>
-          <div class="tournament-layout">
+          <div class="tournament-layout ${posters.length ? '' : 'tournament-layout--no-posters'}">
             <section class="event-overview">
               <h3>${esc(t.title)}</h3>
               <div class="event-meta-grid">
@@ -1024,10 +1699,7 @@ function renderTournaments(): void {
               <div><small>DAY</small><strong>${esc(schedule.day)}</strong></div>
               <div><small>TIME</small><strong>${esc(schedule.time)}</strong></div>
             </div>
-            <div class="event-list-posters">
-              ${eventPosterMarkup(t.eventPosterPath, 'Poster')}
-              ${eventPosterMarkup(t.invitedSlotsPosterPath, 'Invited slots')}
-            </div>
+            ${posters.length ? motionPosterMarkup(posters, { compact: true }) : ''}
           </div>
           <details class="event-info">
             <summary>Info</summary>
@@ -1037,6 +1709,8 @@ function renderTournaments(): void {
       `;
     })
     .join('');
+
+  wireMotionPosters(grid);
 }
 
 async function openEventDetails(
@@ -1055,21 +1729,7 @@ async function openEventDetails(
     });
     if (error) throw error;
 
-    const posters = [
-      [tournament.eventPosterPath, 'Tournament poster'],
-      [tournament.invitedSlotsPosterPath, 'Invited slots poster'],
-      [tournament.rulesPosterPath, 'Rules and regulations poster']
-    ]
-      .filter(([path]) => Boolean(path))
-      .map(
-        ([path, label]) => `
-          <figure>
-            <img class="event-poster" src="${esc(publicMediaUrl(path))}" alt="${esc(label)}" loading="lazy">
-            <figcaption class="muted small">${esc(label)}</figcaption>
-          </figure>
-        `
-      )
-      .join('');
+    const posters = tournamentPostersList(tournament);
     const slots = data || [];
     showModal(
       `${eventLabel}: ${tournament.title}`,
@@ -1083,7 +1743,7 @@ async function openEventDetails(
           </div>
         </div>
         <p>${esc(tournament.hostAbout || 'No host information has been provided.')}</p>
-        ${posters ? `<div class="event-posters">${posters}</div>` : ''}
+        ${posters.length ? motionPosterMarkup(posters) : ''}
         ${
           tournament.rules.trim()
             ? `<section class="event-rules"><h3>Rules and regulations</h3><div>${esc(tournament.rules).replace(/\n/g, '<br>')}</div></section>`
@@ -1107,6 +1767,7 @@ async function openEventDetails(
     );
 
     const modalBody = $('#modalBody');
+    wireMotionPosters(modalBody);
     modalBody?.querySelectorAll<HTMLButtonElement>('[data-book-slot]').forEach((button) => {
       button.onclick = () => {
         const slotNumber = Number(button.dataset.bookSlot);
@@ -1120,6 +1781,64 @@ async function openEventDetails(
   }
 }
 
+async function loadBookingPaymentDetails(
+  tournamentId: string,
+  requestGeneration: number
+): Promise<void> {
+  const container = $('#bookPaymentQrContainer');
+  const client = supabase;
+  if (!container || !client) return;
+
+  const isCurrentRequest = () =>
+    requestGeneration === slotBookingModalGeneration && !$('#modal')?.classList.contains('hidden');
+
+  try {
+    const { data: ops, error: opsError } = await client
+      .from('tournament_operations')
+      .select('payment_instructions,payment_qr_path')
+      .eq('tournament_id', tournamentId)
+      .maybeSingle();
+    if (opsError) throw opsError;
+    if (!isCurrentRequest()) return;
+
+    let qrUrl = '';
+    if (ops?.payment_qr_path) {
+      const { data: signedUrl, error: signError } = await client.storage
+        .from(PAYMENT_QR_BUCKET)
+        .createSignedUrl(ops.payment_qr_path, 3600);
+      if (signError) throw signError;
+      if (!isCurrentRequest()) return;
+      qrUrl = signedUrl.signedUrl;
+    }
+
+    const instructions = ops?.payment_instructions?.trim() || '';
+    if (!qrUrl && !instructions) {
+      container.innerHTML =
+        '<p class="muted small">The admin has not uploaded a payment QR image yet.</p>';
+      return;
+    }
+
+    container.innerHTML = `
+      ${
+        qrUrl
+          ? `<div class="payment-qr booking-payment-qr"><img class="payment-qr-image" src="${esc(
+              qrUrl
+            )}" alt="Payment QR code for this event"></div>`
+          : '<p class="muted small">The admin has not uploaded a payment QR image yet.</p>'
+      }
+      ${
+        instructions
+          ? `<p class="payment-instructions small">${esc(instructions)}</p>`
+          : ''
+      }
+    `;
+  } catch (err) {
+    if (isCurrentRequest()) {
+      container.innerHTML = note(appErrorMessage(err), 'error');
+    }
+  }
+}
+
 function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): void {
   if (!currentUser) {
     if (configured) pendingSlotBooking = { tournament, slotNumber };
@@ -1127,10 +1846,13 @@ function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): 
     return;
   }
 
+  const requestGeneration = ++slotBookingModalGeneration;
+  const isPaid = tournament.entryFee > 0;
+
   showModal(
     `Book slot ${slotNumber}`,
     `
-      <p class="muted">${esc(tournament.title)} · ${tournament.entryFee === 0 ? 'Free entry' : `${money(tournament.entryFee)} entry fee`}</p>
+      <p class="muted">${esc(tournament.title)} · ${isPaid ? `${money(tournament.entryFee)} entry fee` : 'Free entry'}</p>
       <form id="bookForm">
         ${
           tournament.rules.trim()
@@ -1142,13 +1864,37 @@ function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): 
             : ''
         }
         <div class="field">
-          <label>Team name</label>
-          <input name="teamName" maxlength="50" required>
+          <label for="bookTeamName">Team name</label>
+          <input id="bookTeamName" name="teamName" maxlength="50" required>
         </div>
         <div class="field" style="margin-top:12px">
-          <label>In-game team / leader ID</label>
-          <input name="gameId" maxlength="40" required>
+          <label for="bookGameId">In-game team / leader ID</label>
+          <input id="bookGameId" name="gameId" maxlength="40" required>
         </div>
+        ${
+          isPaid
+            ? `<section class="booking-payment-section">
+                <h3>Payment QR &amp; proof</h3>
+                <div id="bookPaymentQrContainer">
+                  <p class="muted small">Loading payment QR…</p>
+                </div>
+                <div class="field" style="margin-top:12px">
+                  <label for="bookPhoneNumber">Contact phone number</label>
+                  <input id="bookPhoneNumber" name="phoneNumber" type="tel" inputmode="tel" minlength="8" maxlength="20" placeholder="Enter phone number" required>
+                </div>
+                <div class="field" style="margin-top:12px">
+                  <label for="bookPaymentProof">Payment screenshot / proof (PNG, JPG, WebP · max 5 MB)</label>
+                  ${photoUploadMarkup({
+                    id: 'bookPaymentProof',
+                    name: 'paymentProof',
+                    required: true,
+                    maxBytes: PAYMENT_PROOF_MAX_BYTES,
+                    alt: 'Selected payment proof screenshot'
+                  })}
+                </div>
+              </section>`
+            : ''
+        }
         <div id="bookError"></div>
         <button type="submit" class="primary" style="width:100%;margin-top:15px">Confirm booking</button>
       </form>
@@ -1158,6 +1904,12 @@ function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): 
     `
   );
 
+  wirePhotoUploaders($('#modalBody'));
+
+  if (isPaid) {
+    void loadBookingPaymentDetails(tournament.id, requestGeneration);
+  }
+
   const form = $<HTMLFormElement>('#bookForm');
   if (!form) return;
 
@@ -1165,17 +1917,60 @@ function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): 
     e.preventDefault();
     const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
     const formData = new FormData(form);
+    const teamName = String(formData.get('teamName') || '').trim();
+    const gameId = String(formData.get('gameId') || '').trim();
+    const phone = String(formData.get('phoneNumber') || '').trim();
+    const proofFile = form.querySelector<HTMLInputElement>('input[name="paymentProof"]')?.files?.[0];
 
-    await withButtonLoading(submitBtn, 'Booking...', async () => {
+    if (isPaid) {
+      const phoneDigits = phone.replace(/[^0-9]/g, '');
+      if (phoneDigits.length < 8 || phoneDigits.length > 15) {
+        setNotice(
+          $('#bookError'),
+          'Enter a valid phone number including country code if needed.',
+          'error'
+        );
+        return;
+      }
+      if (!proofFile) {
+        setNotice($('#bookError'), 'Upload your payment screenshot / proof image.', 'error');
+        return;
+      }
+    }
+
+    await withButtonLoading(submitBtn, isPaid ? 'Uploading & booking...' : 'Booking...', async () => {
+      let uploadedPath = '';
       try {
-        if (!supabase) throw new Error('Supabase is not configured.');
+        if (!supabase || !currentUser) throw new Error('Supabase is not configured.');
+
+        if (isPaid && proofFile) {
+          const extension = paymentProofExtension(proofFile);
+          uploadedPath = `${currentUser.id}/${tournament.id}/${crypto.randomUUID()}.${extension}`;
+          const { error: uploadError } = await supabase.storage
+            .from(PAYMENT_PROOF_BUCKET)
+            .upload(uploadedPath, proofFile, {
+              cacheControl: '3600',
+              contentType: proofFile.type,
+              upsert: false
+            });
+          if (uploadError) throw uploadError;
+        }
+
         const { data: bookingId, error } = await supabase.rpc('book_tournament_slot', {
           p_tournament_id: tournament.id,
           p_slot_number: slotNumber,
-          p_team_name: String(formData.get('teamName') || '').trim(),
-          p_game_id: String(formData.get('gameId') || '').trim()
+          p_team_name: teamName,
+          p_game_id: gameId,
+          ...(isPaid
+            ? {
+                p_phone_number: phone,
+                p_payment_proof_path: uploadedPath
+              }
+            : {})
         });
         if (error) throw error;
+        uploadedPath = '';
+
         await loadTournaments();
         showToast(`Slot ${slotNumber} booked successfully.`);
         await openEventDetails(
@@ -1183,10 +1978,41 @@ function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): 
           `Slot ${slotNumber} booked successfully. Booking ID: ${bookingId}`
         );
       } catch (err) {
+        if (uploadedPath && supabase) {
+          const { error: cleanupError } = await supabase.storage
+            .from(PAYMENT_PROOF_BUCKET)
+            .remove([uploadedPath]);
+          if (cleanupError) {
+            console.error('Could not clean up rejected payment proof upload:', cleanupError);
+          }
+        }
         setNotice($('#bookError'), appErrorMessage(err), 'error');
       }
     });
   };
+}
+
+function clearMyBookingsCountdown(): void {
+  if (myBookingsCountdownTimer) {
+    clearInterval(myBookingsCountdownTimer);
+    myBookingsCountdownTimer = null;
+  }
+}
+
+function formatCountdownBadge(startAt: string | undefined, now: number): string {
+  if (!startAt) return 'Scheduled';
+  const startMs = Date.parse(startAt);
+  if (Number.isNaN(startMs)) return 'Scheduled';
+  const diff = startMs - now;
+  if (diff <= 0) return 'Match started';
+  const totalMinutes = Math.floor(diff / 60_000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const mins = totalMinutes % 60;
+  const secs = Math.floor((diff % 60_000) / 1000);
+  if (days > 0) return `Starts in ${days}d ${hours}h`;
+  if (hours > 0) return `Starts in ${hours}h ${mins}m`;
+  return `Starts in ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
 }
 
 async function renderMyBookings(): Promise<void> {
@@ -1197,6 +2023,7 @@ async function renderMyBookings(): Promise<void> {
   if (!root || !client || !userId || !isCurrent()) return;
   if (myBookingsRefreshTimer) clearTimeout(myBookingsRefreshTimer);
   myBookingsRefreshTimer = null;
+  clearMyBookingsCountdown();
 
   root.innerHTML = '<h2>MY BOOKINGS</h2><div class="panel">Loading your bookings…</div>';
 
@@ -1211,56 +2038,33 @@ async function renderMyBookings(): Promise<void> {
     if (!isCurrent()) return;
 
     if (!data.length) {
-      root.innerHTML =
-        '<h2>MY BOOKINGS</h2><div class="panel muted">You have no bookings yet. Explore upcoming events to reserve a slot.</div>';
+      root.innerHTML = `
+        <h2>MY BOOKINGS</h2>
+        <div class="panel empty-bookings-panel">
+          <p class="muted">You have no bookings yet. Explore upcoming events to reserve a slot.</p>
+          <button type="button" class="primary" id="browseEventsFromBookings">Explore upcoming events</button>
+        </div>
+      `;
+      $('#browseEventsFromBookings')?.addEventListener('click', () => {
+        navigate('home');
+        window.setTimeout(() => $('#tournaments')?.scrollIntoView({ behavior: 'smooth' }), 60);
+      });
       return;
     }
 
     const tournamentIds = data.map((booking) => booking.tournament_id);
-    const [scheduleResult, operationsResult, roomDetailsResult] = await Promise.all([
+    const [scheduleResult, roomDetailsResult] = await Promise.all([
       client.from('tournaments').select('id,start_at').in('id', tournamentIds),
-      client
-        .from('tournament_operations')
-        .select('tournament_id,payment_instructions,payment_qr_path')
-        .in('tournament_id', tournamentIds),
       client
         .from('tournament_room_details')
         .select('tournament_id,room_id,room_password')
         .in('tournament_id', tournamentIds)
     ]);
     if (scheduleResult.error) throw scheduleResult.error;
-    if (operationsResult.error) throw operationsResult.error;
     if (roomDetailsResult.error) throw roomDetailsResult.error;
     if (!isCurrent()) return;
     const schedules = new Map(scheduleResult.data.map((item) => [item.id, item.start_at]));
-    const operations = new Map(operationsResult.data.map((item) => [item.tournament_id, item]));
     const roomDetails = new Map(roomDetailsResult.data.map((item) => [item.tournament_id, item]));
-
-    const paymentQrUrls = new Map<string, string>();
-    const paymentProofUrls = new Map<string, string>();
-    await Promise.all(
-      data
-        .filter((booking) => booking.entry_fee > 0)
-        .map(async (booking) => {
-          const path = operations.get(booking.tournament_id)?.payment_qr_path;
-          if (!path) return;
-          const { data: signedUrl, error } = await client.storage
-            .from(PAYMENT_QR_BUCKET)
-            .createSignedUrl(path, 3600);
-          if (error) throw error;
-          paymentQrUrls.set(booking.tournament_id, signedUrl.signedUrl);
-        })
-    );
-    await Promise.all(
-      data.filter((booking) => booking.payment_proof_path).map(async (booking) => {
-        const { data: signedUrl, error } = await client.storage
-          .from(PAYMENT_PROOF_BUCKET)
-          .createSignedUrl(booking.payment_proof_path, 3600);
-        if (error) throw error;
-        paymentProofUrls.set(booking.id, signedUrl.signedUrl);
-      })
-    );
-    if (!isCurrent()) return;
 
     const now = Date.now();
     const nextReleaseAt = data.reduce((nearest, booking) => {
@@ -1280,91 +2084,179 @@ async function renderMyBookings(): Promise<void> {
     );
     if (Number.isFinite(refreshDelay) && isCurrent()) scheduleMyBookingsRefresh(refreshDelay);
 
-    if (!isCurrent()) return;
-    root.innerHTML = '<h2>MY BOOKINGS</h2>' + data.map((booking) => {
-      const details = operations.get(booking.tournament_id);
-      const room = roomDetails.get(booking.tournament_id);
-      const isFree = booking.entry_fee === 0;
-      const qrUrl = isFree ? '' : paymentQrUrls.get(booking.tournament_id) || '';
-      const proofUrl = paymentProofUrls.get(booking.id) || '';
-      return `
-        <section class="panel">
-          <div class="rowitem">
-            <div>
-              <strong>${esc(booking.tournament_title || 'Tournament booking')}</strong>
-              <div class="muted small">Slot ${booking.slot_number} · ${esc(booking.team_name)} · ${esc(dateFmt(booking.created_at))}</div>
-            </div>
-            <span class="status">${isFree ? 'Free' : esc(booking.payment_status)}</span>
-          </div>
-          ${
-            isFree
-              ? '<p>No payment is needed for this event.</p>'
-              : `<p>Payment: ${booking.payment_status === 'paid' ? 'Paid' : 'Awaiting admin confirmation'}</p>
-                ${
-                  qrUrl
-                    ? `<div class="payment-qr"><img class="payment-qr-image" src="${esc(qrUrl)}" alt="Payment QR code for ${esc(booking.tournament_title || 'this scrim')}"></div>`
-                    : '<p class="muted small">The admin has not uploaded a payment QR image yet.</p>'
-                }
-                ${details?.payment_instructions ? `<p class="payment-instructions">${esc(details.payment_instructions)}</p>` : ''}
-                ${proofUrl ? `<p class="muted small">Payment proof submitted · ${esc(booking.phone_number || '')}</p><a href="${esc(proofUrl)}" target="_blank" rel="noopener noreferrer">View uploaded proof</a>` : `<form class="formgrid" data-payment-proof-form="${esc(booking.id)}"><div class="field"><label>Contact phone number</label><input name="phoneNumber" type="tel" inputmode="tel" minlength="8" maxlength="20" value="${esc(booking.phone_number || '')}" placeholder="Enter phone number" required></div><div class="field"><label>Payment screenshot / proof (PNG, JPG, WebP · max 5 MB)</label><input name="paymentProof" type="file" accept="image/png,image/jpeg,image/webp" required></div><div class="field full"><div id="proofNotice-${esc(booking.id)}"></div><button type="submit" class="primary">Submit payment proof</button></div></form>`}`
-          }
-          ${
-            room?.room_id || room?.room_password
-              ? `<div class="notice"><strong>Room ID:</strong> ${esc(room.room_id || 'Not set')}<br><strong>Room password:</strong> ${esc(room.room_password || 'Not set')}</div>`
-              : `<p class="muted small">${
-                  isFree
-                    ? 'Room ID and password will appear here 10 minutes before the event.'
-                    : booking.payment_status === 'paid'
-                      ? 'Room ID and password will appear here 10 minutes before the event.'
-                      : 'Room ID and password will appear here after the admin confirms payment and 10 minutes before the event.'
-                }</p>`
-          }
-        </section>
-      `;
-    }).join('');
+    const paidCount = data.filter((b) => b.entry_fee === 0 || b.payment_status === 'paid').length;
+    const pendingCount = data.filter((b) => b.entry_fee > 0 && b.payment_status === 'unpaid').length;
+    const upcomingCount = data.filter((b) => {
+      const startAt = schedules.get(b.tournament_id);
+      return startAt ? Date.parse(startAt) > now : false;
+    }).length;
 
-    root.querySelectorAll<HTMLFormElement>('[data-payment-proof-form]').forEach((form) => {
-      form.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        if (!isCurrent() || !supabase) return;
-        const bookingId = form.dataset.paymentProofForm;
-        const file = form.querySelector<HTMLInputElement>('input[name="paymentProof"]')?.files?.[0];
-        const phone = String(new FormData(form).get('phoneNumber') || '').trim();
-        const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
-        if (!bookingId || !file) return;
-        const phoneDigits = phone.replace(/[^0-9]/g, '');
-        if (phoneDigits.length < 8 || phoneDigits.length > 15) {
-          setNotice($(`#proofNotice-${CSS.escape(bookingId)}`), 'Enter a valid phone number including country code if needed.', 'error');
-          return;
-        }
-        await withButtonLoading(submitBtn, 'Uploading...', async () => {
-          let uploadedPath = '';
-          try {
-            const extension = paymentProofExtension(file);
-            uploadedPath = `${userId}/${bookingId}/${crypto.randomUUID()}.${extension}`;
-            const { error: uploadError } = await client.storage.from(PAYMENT_PROOF_BUCKET).upload(
-              uploadedPath, file, { cacheControl: '3600', contentType: file.type, upsert: false }
-            );
-            if (uploadError) throw uploadError;
-            const { error } = await client.rpc('submit_booking_payment_proof', {
-              p_booking_id: bookingId,
-              p_phone_number: phone,
-              p_payment_proof_path: uploadedPath
-            });
-            if (error) throw error;
-            if (!isCurrent()) return;
-            showToast('Payment proof uploaded. Waiting for admin confirmation.');
-            await renderMyBookings();
-          } catch (err) {
-            if (uploadedPath) {
-              const { error: cleanupError } = await client.storage.from(PAYMENT_PROOF_BUCKET).remove([uploadedPath]);
-              if (cleanupError) console.error('Could not clean up rejected payment proof upload:', cleanupError);
-            }
-            if (isCurrent()) setNotice($(`#proofNotice-${CSS.escape(bookingId)}`), appErrorMessage(err), 'error');
-          }
+    if (!isCurrent()) return;
+    root.innerHTML = `
+      <div class="dash-head">
+        <div>
+          <h2>MY BOOKINGS</h2>
+          <p class="muted small">Track payment confirmations, live match countdowns, and room credentials.</p>
+        </div>
+        <button type="button" class="secondary" id="refreshBookingsBtn">↻ Refresh</button>
+      </div>
+      <div class="dash-stats-grid">
+        <div class="dash-stat-card"><small>TOTAL BOOKINGS</small><strong>${data.length}</strong></div>
+        <div class="dash-stat-card"><small>CONFIRMED / PAID</small><strong>${paidCount}</strong></div>
+        <div class="dash-stat-card"><small>PENDING PAYMENT</small><strong>${pendingCount}</strong></div>
+        <div class="dash-stat-card"><small>UPCOMING MATCHES</small><strong>${upcomingCount}</strong></div>
+      </div>
+      <div class="dash-filter-bar" role="tablist" aria-label="Filter your bookings">
+        <button type="button" class="chip active" data-booking-filter="all">All (${data.length})</button>
+        <button type="button" class="chip" data-booking-filter="upcoming">Upcoming (${upcomingCount})</button>
+        <button type="button" class="chip" data-booking-filter="confirmed">Confirmed (${paidCount})</button>
+        <button type="button" class="chip" data-booking-filter="pending">Pending (${pendingCount})</button>
+      </div>
+      <div class="bookings-list" id="bookingsList">
+        ${data
+          .map((booking, index) => {
+            const room = roomDetails.get(booking.tournament_id);
+            const isFree = booking.entry_fee === 0;
+            const isConfirmed = isFree || booking.payment_status === 'paid';
+            const startAt = schedules.get(booking.tournament_id);
+            const isUpcoming = Boolean(startAt && Date.parse(startAt) > now);
+            const hasEventInCache = allTournaments.some((event) => event.id === booking.tournament_id);
+            return `
+              <section
+                class="panel booking-dash-card"
+                style="--card-index:${index}"
+                data-booking-upcoming="${isUpcoming ? 'true' : 'false'}"
+                data-booking-confirmed="${isConfirmed ? 'true' : 'false'}"
+              >
+                <div class="rowitem">
+                  <div>
+                    <strong>${esc(booking.tournament_title || 'Tournament booking')}</strong>
+                    <div class="muted small">Slot ${booking.slot_number} · ${esc(booking.team_name)} · ${esc(dateFmt(booking.created_at))}</div>
+                  </div>
+                  <div class="booking-badges">
+                    ${
+                      startAt
+                        ? `<span class="countdown-pill" data-countdown-start="${esc(startAt)}">${esc(
+                            formatCountdownBadge(startAt, now)
+                          )}</span>`
+                        : ''
+                    }
+                    <span class="status">${isFree ? 'Free' : esc(booking.payment_status)}</span>
+                  </div>
+                </div>
+                ${
+                  isFree
+                    ? '<p>No payment is needed for this event.</p>'
+                    : `<p>Payment: ${booking.payment_status === 'paid' ? 'Paid' : 'Awaiting admin confirmation'}${
+                        booking.phone_number ? ` · ${esc(booking.phone_number)}` : ''
+                      }</p>`
+                }
+                ${
+                  room?.room_id || room?.room_password
+                    ? `<div class="notice room-credentials-box">
+                        <div class="room-credential-row">
+                          <span><strong>Room ID:</strong> ${esc(room.room_id || 'Not set')}</span>
+                          ${
+                            room.room_id
+                              ? `<button type="button" class="secondary copy-credential-btn" data-copy-text="${esc(
+                                  room.room_id
+                                )}">Copy ID</button>`
+                              : ''
+                          }
+                        </div>
+                        <div class="room-credential-row">
+                          <span><strong>Room password:</strong> ${esc(room.room_password || 'Not set')}</span>
+                          ${
+                            room.room_password
+                              ? `<button type="button" class="secondary copy-credential-btn" data-copy-text="${esc(
+                                  room.room_password
+                                )}">Copy Pass</button>`
+                              : ''
+                          }
+                        </div>
+                      </div>`
+                    : `<p class="muted small">${
+                        isFree
+                          ? 'Room ID and password will appear here 10 minutes before the event.'
+                          : booking.payment_status === 'paid'
+                            ? 'Room ID and password will appear here 10 minutes before the event.'
+                            : 'Room ID and password will appear here after the admin confirms payment and 10 minutes before the event.'
+                      }</p>`
+                }
+                ${
+                  hasEventInCache
+                    ? `<div class="booking-card-actions">
+                        <button type="button" class="secondary" data-event-date-id="${esc(booking.tournament_id)}">View event &amp; posters</button>
+                      </div>`
+                    : ''
+                }
+              </section>
+            `;
+          })
+          .join('')}
+      </div>
+      <div class="panel muted hidden" id="bookingsFilterEmpty">No bookings match this filter.</div>
+    `;
+
+    $('#refreshBookingsBtn')?.addEventListener('click', () => {
+      void renderMyBookings();
+    });
+
+    root.querySelectorAll<HTMLButtonElement>('[data-booking-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.bookingFilter || 'all';
+        root.querySelectorAll<HTMLButtonElement>('[data-booking-filter]').forEach((chip) => {
+          chip.classList.toggle('active', chip === btn);
         });
+        let visibleCount = 0;
+        root.querySelectorAll<HTMLElement>('.booking-dash-card').forEach((card) => {
+          const isUpcoming = card.dataset.bookingUpcoming === 'true';
+          const isConfirmed = card.dataset.bookingConfirmed === 'true';
+          const show =
+            mode === 'all' ||
+            (mode === 'upcoming' && isUpcoming) ||
+            (mode === 'confirmed' && isConfirmed) ||
+            (mode === 'pending' && !isConfirmed);
+          card.classList.toggle('hidden', !show);
+          if (show) visibleCount += 1;
+        });
+        $('#bookingsFilterEmpty')?.classList.toggle('hidden', visibleCount > 0);
       });
     });
+
+    root.querySelectorAll<HTMLButtonElement>('[data-copy-text]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const text = btn.dataset.copyText || '';
+        if (!text) return;
+        try {
+          await navigator.clipboard.writeText(text);
+          const original = btn.textContent || 'Copy';
+          btn.textContent = '✓ Copied';
+          btn.classList.add('is-copied');
+          showToast('Copied to clipboard.');
+          window.setTimeout(() => {
+            if (btn.isConnected) {
+              btn.textContent = original;
+              btn.classList.remove('is-copied');
+            }
+          }, 1600);
+        } catch {
+          showToast('Copy failed. Please copy the text manually.', 'error');
+        }
+      });
+    });
+
+    const tickCountdowns = (): void => {
+      if (!isCurrent()) {
+        clearMyBookingsCountdown();
+        return;
+      }
+      const currentMs = Date.now();
+      root.querySelectorAll<HTMLElement>('[data-countdown-start]').forEach((el) => {
+        el.textContent = formatCountdownBadge(el.dataset.countdownStart, currentMs);
+      });
+    };
+    myBookingsCountdownTimer = window.setInterval(tickCountdowns, 1000);
   } catch (err) {
     if (isCurrent()) {
       root.innerHTML = `<div class="panel">${note(appErrorMessage(err), 'error')}</div>`;
@@ -1381,6 +2273,8 @@ function renderHost(): void {
   const myEvents = allTournaments
     .filter((event) => event.hostId === currentUser?.id)
     .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+  const totalHostBooked = myEvents.reduce((sum, event) => sum + Number(event.bookedTeams || 0), 0);
+  const openHostEvents = myEvents.filter((event) => event.status === 'open').length;
 
   root.innerHTML = `
     <div class="sectionhead">
@@ -1393,13 +2287,23 @@ function renderHost(): void {
     ${
       approved
         ? `
+          <div class="dash-stats-grid" style="margin-bottom:16px">
+            <div class="dash-stat-card"><small>MY EVENTS</small><strong>${myEvents.length}</strong></div>
+            <div class="dash-stat-card"><small>OPEN LOBBIES</small><strong>${openHostEvents}</strong></div>
+            <div class="dash-stat-card"><small>TEAMS BOOKED</small><strong>${totalHostBooked}</strong></div>
+          </div>
           <div class="panel">
             <h3>Host profile</h3>
             <p class="muted small">Your host name, logo, and organization information appear on your public event cards.</p>
             <form id="hostProfileForm" class="formgrid">
               <div class="field full">
                 <label for="hostLogo">Host logo (PNG, JPG, or WebP; max 5 MB)</label>
-                <input id="hostLogo" name="hostLogo" type="file" accept="image/png,image/jpeg,image/webp">
+                ${photoUploadMarkup({
+                  id: 'hostLogo',
+                  name: 'hostLogo',
+                  maxBytes: EVENT_MEDIA_MAX_BYTES,
+                  alt: 'Selected host logo preview'
+                })}
                 ${
                   userData?.hostLogoPath
                     ? `<div class="host-profile-logo">${hostLogoMarkup(userData.hostLogoPath, userData.hostName || 'Host')}</div>
@@ -1459,6 +2363,12 @@ function renderHost(): void {
               <div class="field">
                 <label>Available slots</label>
                 <input name="maxTeams" type="number" min="2" max="100" value="25" required>
+                <div class="preset-chips" aria-label="Slot presets">
+                  <button type="button" class="preset-chip" data-slot-preset="16">16</button>
+                  <button type="button" class="preset-chip active" data-slot-preset="25">25</button>
+                  <button type="button" class="preset-chip" data-slot-preset="50">50</button>
+                  <button type="button" class="preset-chip" data-slot-preset="100">100</button>
+                </div>
               </div>
               <div class="field">
                 <label>Players per team</label>
@@ -1475,6 +2385,16 @@ function renderHost(): void {
               <div class="field full">
                 <label>Rules / notes</label>
                 <textarea name="rules" rows="3" maxlength="2000"></textarea>
+              </div>
+              <div class="field full">
+                <div class="live-scrim-preview" id="hostScrimPreview" aria-live="polite">
+                  <div class="live-preview-head">
+                    <span class="game" id="previewGameLabel">SCRIM · PUBG MOBILE</span>
+                    <span class="status">Preview</span>
+                  </div>
+                  <strong id="previewTitleLabel">Untitled scrim</strong>
+                  <div class="muted small" id="previewMetaLabel">Squad TPP · Erangel · Free · ₹0 prize · 25 slots</div>
+                </div>
               </div>
               <div class="field full">
                 <div id="createError"></div>
@@ -1541,6 +2461,8 @@ function renderHost(): void {
     }
   `;
 
+  wirePhotoUploaders(root);
+
   if (approved) {
     const profileForm = $<HTMLFormElement>('#hostProfileForm');
     const form = $<HTMLFormElement>('#createTournament');
@@ -1548,6 +2470,40 @@ function renderHost(): void {
     void openHostPublicLinksEditor();
   });
   if (!profileForm || !form) return;
+
+  const updateHostPreview = (): void => {
+    const data = new FormData(form);
+    const title = String(data.get('title') || '').trim() || 'Untitled scrim';
+    const game = String(data.get('game') || 'PUBG Mobile').toUpperCase();
+    const mode = String(data.get('mode') || 'Squad TPP');
+    const map = String(data.get('map') || 'Erangel').trim() || 'TBA';
+    const fee = Number(data.get('entryFee') || 0);
+    const prize = Number(data.get('prizePool') || 0);
+    const maxTeams = Number(data.get('maxTeams') || 25);
+    const gameEl = $('#previewGameLabel');
+    const titleEl = $('#previewTitleLabel');
+    const metaEl = $('#previewMetaLabel');
+    if (gameEl) gameEl.textContent = `SCRIM · ${game}`;
+    if (titleEl) titleEl.textContent = title;
+    if (metaEl) {
+      metaEl.textContent = `${mode} · ${map} · ${fee > 0 ? money(fee) : 'Free'} · ${money(prize)} prize · ${maxTeams} slots`;
+    }
+    form.querySelectorAll<HTMLButtonElement>('[data-slot-preset]').forEach((chip) => {
+      chip.classList.toggle('active', Number(chip.dataset.slotPreset) === maxTeams);
+    });
+  };
+  form.addEventListener('input', updateHostPreview);
+  form.addEventListener('change', updateHostPreview);
+  form.querySelectorAll<HTMLButtonElement>('[data-slot-preset]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const slotsInput = form.querySelector<HTMLInputElement>('input[name="maxTeams"]');
+      if (slotsInput && chip.dataset.slotPreset) {
+        slotsInput.value = chip.dataset.slotPreset;
+        updateHostPreview();
+      }
+    });
+  });
+  updateHostPreview();
 
   profileForm.onsubmit = async (event) => {
     event.preventDefault();
@@ -1820,9 +2776,33 @@ async function renderAdmin(
           <div class="field full hidden" id="adminPosterFields">
             <h4>Tournament posters (all three are required)</h4>
             <div class="formgrid">
-              <div class="field"><label>Main tournament poster</label><input name="eventPoster" type="file" accept="image/png,image/jpeg,image/webp"></div>
-              <div class="field"><label>Invited slots poster</label><input name="invitedSlotsPoster" type="file" accept="image/png,image/jpeg,image/webp"></div>
-              <div class="field full"><label>Rules and regulations poster</label><input name="rulesPoster" type="file" accept="image/png,image/jpeg,image/webp"></div>
+              <div class="field">
+                <label for="adminEventPoster">Main tournament poster</label>
+                ${photoUploadMarkup({
+                  id: 'adminEventPoster',
+                  name: 'eventPoster',
+                  maxBytes: EVENT_MEDIA_MAX_BYTES,
+                  alt: 'Selected main tournament poster preview'
+                })}
+              </div>
+              <div class="field">
+                <label for="adminInvitedSlotsPoster">Invited slots poster</label>
+                ${photoUploadMarkup({
+                  id: 'adminInvitedSlotsPoster',
+                  name: 'invitedSlotsPoster',
+                  maxBytes: EVENT_MEDIA_MAX_BYTES,
+                  alt: 'Selected invited slots poster preview'
+                })}
+              </div>
+              <div class="field full">
+                <label for="adminRulesPoster">Rules and regulations poster</label>
+                ${photoUploadMarkup({
+                  id: 'adminRulesPoster',
+                  name: 'rulesPoster',
+                  maxBytes: EVENT_MEDIA_MAX_BYTES,
+                  alt: 'Selected rules and regulations poster preview'
+                })}
+              </div>
             </div>
             <p class="muted small">Only administrators can upload these images. PNG, JPG, or WebP; max 5 MB each.</p>
           </div>
@@ -1851,7 +2831,12 @@ async function renderAdmin(
                       <form class="formgrid" data-operations-form="${esc(t.id)}">
                         <div class="field full">
                           <label for="paymentQr-${esc(t.id)}">Payment QR image (PNG, JPG, or WebP; max 5 MB)</label>
-                          <input id="paymentQr-${esc(t.id)}" name="paymentQr" type="file" accept="image/png,image/jpeg,image/webp">
+                          ${photoUploadMarkup({
+                            id: `paymentQr-${t.id}`,
+                            name: 'paymentQr',
+                            maxBytes: PAYMENT_QR_MAX_BYTES,
+                            alt: 'Selected payment QR preview'
+                          })}
                           <input name="currentPaymentQrPath" type="hidden" value="${esc(details?.payment_qr_path || '')}">
                           ${
                             paymentQrUrl
@@ -1892,6 +2877,8 @@ async function renderAdmin(
                 .join('')
         }
     `;
+
+    wirePhotoUploaders(root);
 
     const createForm = $<HTMLFormElement>('#adminCreateTournament');
     const eventTypeInput = $<HTMLSelectElement>('#adminEventType');
@@ -2217,9 +3204,12 @@ function navigate(page: PageName): void {
 
   const renderPage = (): void => {
     pageRenderGeneration += 1;
-    if (page !== 'mybookings' && myBookingsRefreshTimer) {
-      clearTimeout(myBookingsRefreshTimer);
-      myBookingsRefreshTimer = null;
+    if (page !== 'mybookings') {
+      if (myBookingsRefreshTimer) {
+        clearTimeout(myBookingsRefreshTimer);
+        myBookingsRefreshTimer = null;
+      }
+      clearMyBookingsCountdown();
     }
     activePage = page;
     $('#homePage')?.classList.toggle('hidden', page !== 'home');

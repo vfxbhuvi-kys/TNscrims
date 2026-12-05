@@ -26,48 +26,52 @@
         <div class="brand"><img src="./images/scrims-logo.jpeg" alt="TN Scrims" width="64" height="64" decoding="async"><span class="brand-wordmark">ScrimBook</span></div>
         <div class="location">ScrimBook, all Tamil Nadu <span>›</span></div>
       </div>
+      <div class="nav-player-center">
+        <span id="userLabel" class="nav-player-badge hidden"></span>
+      </div>
       <nav class="navlinks bottomnav" id="navlinks" aria-label="Primary navigation">
         <button type="button" class="active" data-page="home" aria-label="Home"><i aria-hidden="true">⌂</i><span>Home</span></button>
         <button type="button" data-page="mybookings" aria-label="Bookings"><i aria-hidden="true">▤</i><span>Bookings</span></button>
         <button type="button" data-page="admin" id="adminNav" class="hidden" aria-label="Admin"><i aria-hidden="true">⚙</i><span>Admin</span></button>
         <button type="button" data-page="owner" id="ownerNav" class="hidden" aria-label="Owner"><i aria-hidden="true">♛</i><span>Owner</span></button>
       </nav>
-      <div class="nav-actions">
-        <span id="userLabel" class="muted small"></span>
-        <button type="button" class="primary" id="hostCta"><span class="host-cta-symbol" aria-hidden="true">✦</span><span>Host a scrim</span></button>
-        <button type="button" class="secondary mobilemenu" id="menuBtn" aria-label="Open menu">☰</button>
-      </div>
-      <div class="account-menu-wrap" id="accountMenuWrap">
-        <button
-          type="button"
-          class="profile"
-          id="authBtn"
-          aria-label="Login or register"
-          aria-expanded="false"
-          aria-controls="accountMenu"
-        >
-          <svg id="loginRegisterSymbol" class="login-register-symbol" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <circle cx="9" cy="8" r="3.25"></circle>
-            <path d="M3.5 19.25c.7-3.1 2.7-4.75 5.5-4.75 1.6 0 2.9.4 3.9 1.2"></path>
-            <path d="M18 13.5v6M15 16.5h6"></path>
-          </svg>
-          <span id="profileInitial" class="profile-initial hidden"></span>
-          <span class="profile-action-label">Login / Register</span>
-        </button>
-        <div class="account-menu hidden" id="accountMenu" aria-label="Account profile">
-          <div class="account-menu-profile">
-            <div class="account-menu-avatar" id="profileMenuInitial">👤</div>
-            <div class="account-menu-identity">
-              <strong id="profileName">Player</strong>
-              <span id="profileEmail" class="muted small"></span>
+      <div class="nav-right-group">
+        <div class="nav-actions">
+          <button type="button" class="primary" id="hostCta"><span class="host-cta-symbol" aria-hidden="true">✦</span><span>Host a scrim</span></button>
+          <button type="button" class="secondary mobilemenu" id="menuBtn" aria-label="Open menu">☰</button>
+        </div>
+        <div class="account-menu-wrap" id="accountMenuWrap">
+          <button
+            type="button"
+            class="profile"
+            id="authBtn"
+            aria-label="Login or register"
+            aria-expanded="false"
+            aria-controls="accountMenu"
+          >
+            <svg id="loginRegisterSymbol" class="login-register-symbol" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="9" cy="8" r="3.25"></circle>
+              <path d="M3.5 19.25c.7-3.1 2.7-4.75 5.5-4.75 1.6 0 2.9.4 3.9 1.2"></path>
+              <path d="M18 13.5v6M15 16.5h6"></path>
+            </svg>
+            <span id="profileInitial" class="profile-initial hidden"></span>
+            <span class="profile-action-label">Login / Register</span>
+          </button>
+          <div class="account-menu hidden" id="accountMenu" aria-label="Account profile">
+            <div class="account-menu-profile">
+              <div class="account-menu-avatar" id="profileMenuInitial">👤</div>
+              <div class="account-menu-identity">
+                <strong id="profileName">Player</strong>
+                <span id="profileEmail" class="muted small"></span>
+              </div>
             </div>
+            <span class="account-role" id="profileRole">Player</span>
+            <button type="button" class="account-menu-item" id="profileBookings">My bookings</button>
+            <button type="button" class="account-menu-item" id="profileHost">Host dashboard</button>
+            <button type="button" class="account-menu-item hidden" id="profileAdmin">Admin dashboard</button>
+            <button type="button" class="account-menu-item hidden" id="profileOwner">Owner dashboard</button>
+            <button type="button" class="account-menu-item logout" id="profileLogout">Log out</button>
           </div>
-          <span class="account-role" id="profileRole">Player</span>
-          <button type="button" class="account-menu-item" id="profileBookings">My bookings</button>
-          <button type="button" class="account-menu-item" id="profileHost">Host dashboard</button>
-          <button type="button" class="account-menu-item hidden" id="profileAdmin">Admin dashboard</button>
-          <button type="button" class="account-menu-item hidden" id="profileOwner">Owner dashboard</button>
-          <button type="button" class="account-menu-item logout" id="profileLogout">Log out</button>
         </div>
       </div>
     </div>
@@ -123,6 +127,8 @@
         </div>
       </section>
 
+      <section id="playerHub" class="player-hub hidden scroll-reveal" aria-label="Player dashboard shortcuts"></section>
+
       <section class="promo scroll-reveal">
         <span class="promo-mark" aria-hidden="true">✦</span>
         <div class="promo-copy">
@@ -156,16 +162,20 @@
         </div>
       </section>
 
-      <section class="section scroll-reveal" id="hosts">
-        <div class="sectionhead">
+      <section class="section hosts-showcase scroll-reveal" id="hosts">
+        <div class="sectionhead hosts-showcase-head">
           <div>
             <div class="eyebrow">Community organizers</div>
-            <h2>Hosts</h2>
-            <div class="muted small">Choose a host to see their scrims and tournaments, then open an event to view its slots.</div>
+            <h2>Trusted by hosts<br>running big lobbies</h2>
+          </div>
+          <div class="hosts-showcase-actions">
+            <button type="button" class="secondary hosts-cta-pill" data-page="host">Become a host</button>
           </div>
         </div>
-        <div class="grid host-grid" id="hostGrid">
-          <div class="empty">Hosts with upcoming events will appear here.</div>
+        <div class="hosts-track-wrap">
+          <div class="host-grid" id="hostGrid">
+            <div class="empty">Hosts with upcoming events will appear here.</div>
+          </div>
         </div>
       </section>
 

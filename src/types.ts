@@ -270,6 +270,8 @@ export interface Database {
           p_slot_number: number;
           p_team_name: string;
           p_game_id: string;
+          p_phone_number?: string;
+          p_payment_proof_path?: string;
         };
         Returns: string;
       };
