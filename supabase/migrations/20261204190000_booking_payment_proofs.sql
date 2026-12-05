@@ -54,6 +54,23 @@ create policy "Players and staff read payment proofs"
     )
   );
 
+drop policy if exists "Players delete unsubmitted payment proofs" on storage.objects;
+create policy "Players delete unsubmitted payment proofs"
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'payment-proofs'
+    and (storage.foldername(name))[1] = (select auth.uid()::text)
+    and exists (
+      select 1
+      from public.bookings
+      where bookings.id::text = (storage.foldername(name))[2]
+        and bookings.player_id = (select auth.uid())
+        and bookings.entry_fee > 0
+        and bookings.payment_status = 'unpaid'
+        and bookings.payment_proof_path is distinct from storage.objects.name
+    )
+  );
+
 create or replace function public.submit_booking_payment_proof(
   p_booking_id uuid,
   p_phone_number text,

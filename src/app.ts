@@ -1332,6 +1332,11 @@ async function renderMyBookings(): Promise<void> {
         const phone = String(new FormData(form).get('phoneNumber') || '').trim();
         const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
         if (!bookingId || !file) return;
+        const phoneDigits = phone.replace(/[^0-9]/g, '');
+        if (phoneDigits.length < 8 || phoneDigits.length > 15) {
+          setNotice($(`#proofNotice-${CSS.escape(bookingId)}`), 'Enter a valid phone number including country code if needed.', 'error');
+          return;
+        }
         await withButtonLoading(submitBtn, 'Uploading...', async () => {
           let uploadedPath = '';
           try {
