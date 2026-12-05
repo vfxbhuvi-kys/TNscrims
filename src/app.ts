@@ -47,6 +47,7 @@ let pendingSlotBooking: { tournament: Tournament; slotNumber: number } | null = 
 let hostDetailsRequestGeneration = 0;
 let hostLinksEditorGeneration = 0;
 let slotBookingModalGeneration = 0;
+const roomReleaseNoticesShown = new Set<string>();
 
 const PAYMENT_QR_BUCKET = 'payment-qr';
 const PAYMENT_QR_MAX_BYTES = 5 * 1024 * 1024;
@@ -1799,37 +1800,32 @@ async function loadBookingPaymentDetails(
     if (opsError) throw opsError;
     if (!isCurrentRequest()) return;
 
-    let qrUrl = '';
-    if (ops?.payment_qr_path) {
-      const { data: signedUrl, error: signError } = await client.storage
-        .from(PAYMENT_QR_BUCKET)
-        .createSignedUrl(ops.payment_qr_path, 3600);
-      if (signError) throw signError;
-      if (!isCurrentRequest()) return;
-      qrUrl = signedUrl.signedUrl;
-    }
-
-    const instructions = ops?.payment_instructions?.trim() || '';
-    if (!qrUrl && !instructions) {
-      container.innerHTML =
-        '<p class="muted small">The admin has not uploaded a payment QR image yet.</p>';
+    if (!ops?.payment_qr_path) {
+      container.innerHTML = note(
+        'The payment QR is not available yet. Please contact the event admin before booking.',
+        'error'
+      );
       return;
     }
+    const { data: signedUrl, error: signError } = await client.storage
+      .from(PAYMENT_QR_BUCKET)
+      .createSignedUrl(ops.payment_qr_path, 3600);
+    if (signError) throw signError;
+    if (!isCurrentRequest()) return;
+    const instructions = ops?.payment_instructions?.trim() || '';
 
     container.innerHTML = `
-      ${
-        qrUrl
-          ? `<div class="payment-qr booking-payment-qr"><img class="payment-qr-image" src="${esc(
-              qrUrl
-            )}" alt="Payment QR code for this event"></div>`
-          : '<p class="muted small">The admin has not uploaded a payment QR image yet.</p>'
-      }
+      <div class="payment-qr booking-payment-qr"><img class="payment-qr-image" src="${esc(
+        signedUrl.signedUrl
+      )}" alt="Payment QR code for this event"></div>
       ${
         instructions
           ? `<p class="payment-instructions small">${esc(instructions)}</p>`
           : ''
       }
     `;
+    const submitButton = $<HTMLButtonElement>('#bookForm button[type="submit"]');
+    if (submitButton) submitButton.disabled = false;
   } catch (err) {
     if (isCurrentRequest()) {
       container.innerHTML = note(appErrorMessage(err), 'error');
@@ -1866,8 +1862,12 @@ function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): 
           <input id="bookTeamName" name="teamName" maxlength="50" required>
         </div>
         <div class="field" style="margin-top:12px">
-          <label for="bookGameId">In-game team / leader ID</label>
+          <label for="bookGameId">IGL in-game name / ID</label>
           <input id="bookGameId" name="gameId" maxlength="40" required>
+        </div>
+        <div class="field" style="margin-top:12px">
+          <label for="bookPhoneNumber">Contact phone number</label>
+          <input id="bookPhoneNumber" name="phoneNumber" type="tel" inputmode="tel" minlength="8" maxlength="20" placeholder="Enter phone number" required>
         </div>
         ${
           isPaid
@@ -1875,10 +1875,6 @@ function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): 
                 <h3>Payment QR &amp; proof</h3>
                 <div id="bookPaymentQrContainer">
                   <p class="muted small">Loading payment QR…</p>
-                </div>
-                <div class="field" style="margin-top:12px">
-                  <label for="bookPhoneNumber">Contact phone number</label>
-                  <input id="bookPhoneNumber" name="phoneNumber" type="tel" inputmode="tel" minlength="8" maxlength="20" placeholder="Enter phone number" required>
                 </div>
                 <div class="field" style="margin-top:12px">
                   <label for="bookPaymentProof">Payment screenshot / proof (PNG, JPG, WebP · max 5 MB)</label>
@@ -1894,7 +1890,7 @@ function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): 
             : ''
         }
         <div id="bookError"></div>
-        <button type="submit" class="primary" style="width:100%;margin-top:15px">Confirm booking</button>
+        <button type="submit" class="primary" style="width:100%;margin-top:15px">Book slot</button>
       </form>
       <p class="muted small">
         Slot availability is checked again by the database when you confirm. Room details appear in My Bookings 10 minutes before the event.
@@ -1905,6 +1901,8 @@ function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): 
   wirePhotoUploaders($('#modalBody'));
 
   if (isPaid) {
+    const submitButton = $<HTMLButtonElement>('#bookForm button[type="submit"]');
+    if (submitButton) submitButton.disabled = true;
     void loadBookingPaymentDetails(tournament.id, requestGeneration);
   }
 
@@ -1920,16 +1918,17 @@ function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): 
     const phone = String(formData.get('phoneNumber') || '').trim();
     const proofFile = form.querySelector<HTMLInputElement>('input[name="paymentProof"]')?.files?.[0];
 
+    const phoneDigits = phone.replace(/[^0-9]/g, '');
+    if (phoneDigits.length < 8 || phoneDigits.length > 15) {
+      setNotice(
+        $('#bookError'),
+        'Enter a valid phone number including country code if needed.',
+        'error'
+      );
+      return;
+    }
+
     if (isPaid) {
-      const phoneDigits = phone.replace(/[^0-9]/g, '');
-      if (phoneDigits.length < 8 || phoneDigits.length > 15) {
-        setNotice(
-          $('#bookError'),
-          'Enter a valid phone number including country code if needed.',
-          'error'
-        );
-        return;
-      }
       if (!proofFile) {
         setNotice($('#bookError'), 'Upload your payment screenshot / proof image.', 'error');
         return;
@@ -1959,9 +1958,9 @@ function openTournamentSlotBooking(tournament: Tournament, slotNumber: number): 
           p_slot_number: slotNumber,
           p_team_name: teamName,
           p_game_id: gameId,
+          p_phone_number: phone,
           ...(isPaid
             ? {
-                p_phone_number: phone,
                 p_payment_proof_path: uploadedPath
               }
             : {})
@@ -2065,6 +2064,20 @@ async function renderMyBookings(): Promise<void> {
     const roomDetails = new Map(roomDetailsResult.data.map((item) => [item.tournament_id, item]));
 
     const now = Date.now();
+    const newlyReleasedBookings = data.filter((booking) => {
+      const startAt = schedules.get(booking.tournament_id);
+      const room = roomDetails.get(booking.tournament_id);
+      if (
+        !startAt ||
+        (!room?.room_id && !room?.room_password) ||
+        roomReleaseNoticesShown.has(booking.id)
+      ) {
+        return false;
+      }
+      const startsAtMs = Date.parse(startAt);
+      const releaseAt = startsAtMs - ROOM_CODE_RELEASE_WINDOW_MS + 5000;
+      return startsAtMs > now && releaseAt <= now;
+    });
     const nextReleaseAt = data.reduce((nearest, booking) => {
       const startAt = schedules.get(booking.tournament_id);
       if (!startAt) return nearest;
@@ -2195,6 +2208,22 @@ async function renderMyBookings(): Promise<void> {
       </div>
       <div class="panel muted hidden" id="bookingsFilterEmpty">No bookings match this filter.</div>
     `;
+
+    if (newlyReleasedBookings.length) {
+      newlyReleasedBookings.forEach((booking) => roomReleaseNoticesShown.add(booking.id));
+      const eventNames = [...new Set(newlyReleasedBookings.map((booking) => booking.tournament_title || 'your event'))];
+      const message = eventNames.length === 1
+        ? 'Room details are ready for ' + eventNames[0] + '.'
+        : 'Room details are ready for ' + eventNames.length + ' events.';
+      showToast(message);
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try {
+          new Notification('Room details are ready', { body: message });
+        } catch {
+          // The in-app notification remains available when browser notifications are unsupported.
+        }
+      }
+    }
 
     $('#refreshBookingsBtn')?.addEventListener('click', () => {
       void renderMyBookings();
@@ -2771,7 +2800,23 @@ async function renderAdmin(
           <div class="field"><label>Game</label><select name="game"><option>PUBG Mobile</option><option>Free Fire</option></select></div>
           <div class="field"><label>Mode</label><input name="mode" value="Squad TPP" maxlength="40" required></div>
           <div class="field"><label>Map</label><input name="map" value="Erangel" maxlength="60" required></div>
-          <div class="field"><label>Entry fee (₹; 0 = free)</label><input name="entryFee" type="number" min="0" max="100000" value="0" required></div>
+          <div class="field"><label for="adminEntryMode">Entry type</label><select name="entryMode" id="adminEntryMode"><option value="free">Free</option><option value="paid">Paid</option></select></div>
+          <div class="field full hidden" id="adminPaidFields">
+            <div class="formgrid">
+              <div class="field"><label for="adminEntryFee">Entry fee (₹)</label><input name="entryFee" id="adminEntryFee" type="number" min="1" max="100000" value="1"></div>
+              <div class="field full">
+                <label for="adminPaymentQr">Payment QR image (PNG, JPG, or WebP; max 5 MB)</label>
+                ${photoUploadMarkup({
+                  id: 'adminPaymentQr',
+                  name: 'paymentQr',
+                  maxBytes: PAYMENT_QR_MAX_BYTES,
+                  alt: 'Selected payment QR preview'
+                })}
+              </div>
+              <div class="field full"><label for="adminPaymentInstructions">Payment instructions</label><textarea name="paymentInstructions" id="adminPaymentInstructions" rows="2" maxlength="2000" placeholder="Optional payment instructions for players"></textarea></div>
+            </div>
+            <p class="muted small">Paid events require a payment QR before they can be published.</p>
+          </div>
           <div class="field"><label>Prize pool (₹)</label><input name="prizePool" type="number" min="0" max="10000000" value="0" required></div>
           <div class="field"><label>Maximum teams</label><input name="maxTeams" type="number" min="2" max="100" value="25" required></div>
           <div class="field"><label>Players per team</label><select name="playersPerTeam"><option value="4">4</option><option value="2">2</option><option value="1">1</option></select></div>
@@ -2822,6 +2867,7 @@ async function renderAdmin(
             : tournaments
                 .map((t) => {
                   const isClosed = ['closed', 'cancelled'].includes(t.status);
+                  const isPaidEvent = t.entryFee > 0;
                   const details = operations.get(t.id);
                   const room = roomDetails.get(t.id);
                   const paymentQrUrl = paymentQrUrls.get(t.id);
@@ -2843,25 +2889,28 @@ async function renderAdmin(
                           <summary class="admin-subsection-summary">Payment and room details</summary>
                           <div class="admin-subsection-body">
                             <form class="formgrid" data-operations-form="${esc(t.id)}">
-                        <div class="field full">
-                          <label for="paymentQr-${esc(t.id)}">Payment QR image (PNG, JPG, or WebP; max 5 MB)</label>
-                          ${photoUploadMarkup({
-                            id: `paymentQr-${t.id}`,
-                            name: 'paymentQr',
-                            maxBytes: PAYMENT_QR_MAX_BYTES,
-                            alt: 'Selected payment QR preview'
-                          })}
-                          <input name="currentPaymentQrPath" type="hidden" value="${esc(details?.payment_qr_path || '')}">
-                          ${
-                            paymentQrUrl
-                              ? `<div class="payment-qr-current">
-                                  <img class="payment-qr-image" src="${esc(paymentQrUrl)}" alt="Current payment QR code">
-                                  <label class="remove-qr"><input name="removePaymentQr" type="checkbox"> Remove current QR image</label>
-                                </div>`
-                              : '<p class="muted small">No payment QR image uploaded.</p>'
-                          }
-                        </div>
-                        <div class="field full"><label>Payment instructions</label><textarea name="paymentInstructions" rows="2" maxlength="2000">${esc(details?.payment_instructions || '')}</textarea></div>
+                        ${
+                          isPaidEvent
+                            ? `<div class="field full">
+                                <label for="paymentQr-${esc(t.id)}">Payment QR image (PNG, JPG, or WebP; max 5 MB)</label>
+                                ${photoUploadMarkup({
+                                  id: `paymentQr-${t.id}`,
+                                  name: 'paymentQr',
+                                  maxBytes: PAYMENT_QR_MAX_BYTES,
+                                  alt: 'Selected payment QR preview'
+                                })}
+                                <input name="currentPaymentQrPath" type="hidden" value="${esc(details?.payment_qr_path || '')}">
+                                ${
+                                  paymentQrUrl
+                                    ? `<div class="payment-qr-current">
+                                        <img class="payment-qr-image" src="${esc(paymentQrUrl)}" alt="Current payment QR code">
+                                      </div>`
+                                    : '<p class="muted small">No payment QR image uploaded.</p>'
+                                }
+                              </div>
+                              <div class="field full"><label>Payment instructions</label><textarea name="paymentInstructions" rows="2" maxlength="2000">${esc(details?.payment_instructions || '')}</textarea></div>`
+                            : '<p class="muted small">This is a free event; no payment QR is needed.</p>'
+                        }
                         <div class="field"><label>Room ID</label><input name="roomId" value="${esc(room?.room_id || '')}" maxlength="100"></div>
                         <div class="field"><label>Room password</label><input name="roomPassword" value="${esc(room?.room_password || '')}" maxlength="100" autocomplete="off"></div>
                         <div class="field full"><div id="operationsNotice-${esc(t.id)}"></div><button type="submit" class="primary">Save payment / room details</button></div>
@@ -2905,6 +2954,19 @@ async function renderAdmin(
     const createForm = $<HTMLFormElement>('#adminCreateTournament');
     const eventTypeInput = $<HTMLSelectElement>('#adminEventType');
     const posterFields = $('#adminPosterFields');
+    const entryModeInput = $<HTMLSelectElement>('#adminEntryMode');
+    const paidFields = $('#adminPaidFields');
+    const entryFeeInput = $<HTMLInputElement>('#adminEntryFee');
+    const paymentQrInput = createForm?.querySelector<HTMLInputElement>('input[name="paymentQr"]');
+    const updatePaidFields = (): void => {
+      const isPaid = entryModeInput?.value === 'paid';
+      paidFields?.classList.toggle('hidden', !isPaid);
+      if (entryFeeInput) {
+        entryFeeInput.disabled = !isPaid;
+        entryFeeInput.required = Boolean(isPaid);
+      }
+      if (paymentQrInput) paymentQrInput.required = Boolean(isPaid);
+    };
     const updatePosterRequirements = (): void => {
       const required = eventTypeInput?.value === 'tournament';
       posterFields?.classList.toggle('hidden', !required);
@@ -2913,7 +2975,9 @@ async function renderAdmin(
       });
     };
     eventTypeInput?.addEventListener('change', updatePosterRequirements);
+    entryModeInput?.addEventListener('change', updatePaidFields);
     updatePosterRequirements();
+    updatePaidFields();
 
     createForm?.addEventListener('submit', async (event) => {
       if (!isCurrent()) return;
@@ -2922,6 +2986,7 @@ async function renderAdmin(
       const values = new FormData(createForm);
       await withButtonLoading(submitBtn, 'Publishing...', async () => {
         const uploadedPaths: string[] = [];
+        let uploadedPaymentQrPath = '';
         let published = false;
         try {
           const startAt = new Date(String(values.get('startAt') || ''));
@@ -2933,6 +2998,15 @@ async function renderAdmin(
             throw new Error('Choose a valid event type.');
           }
           const eventType: EventType = selectedEventType;
+          const isPaid = String(values.get('entryMode') || 'free') === 'paid';
+          const entryFee = isPaid ? Number(values.get('entryFee')) : 0;
+          if (isPaid && (!Number.isInteger(entryFee) || entryFee < 1 || entryFee > 100000)) {
+            throw new Error('Enter a paid entry fee between ₹1 and ₹100,000.');
+          }
+          const paymentQrFile = createForm.querySelector<HTMLInputElement>('input[name="paymentQr"]')?.files?.[0];
+          if (isPaid && !paymentQrFile) {
+            throw new Error('Upload the payment QR image before publishing a paid event.');
+          }
           const eventId = crypto.randomUUID();
           const uploadPoster = async (name: string, inputName: string): Promise<string> => {
             const file = createForm.querySelector<HTMLInputElement>(`input[name="${inputName}"]`)?.files?.[0];
@@ -2958,13 +3032,27 @@ async function renderAdmin(
             invitedSlotsPosterPath = await uploadPoster('invited-slots', 'invitedSlotsPoster');
             rulesPosterPath = await uploadPoster('rules', 'rulesPoster');
           }
+          let paymentQrPath = '';
+          if (isPaid && paymentQrFile) {
+            const extension = paymentQrExtension(paymentQrFile);
+            paymentQrPath = eventId + '/' + crypto.randomUUID() + '.' + extension;
+            const { error } = await client.storage
+              .from(PAYMENT_QR_BUCKET)
+              .upload(paymentQrPath, paymentQrFile, {
+                cacheControl: '3600',
+                contentType: paymentQrFile.type,
+                upsert: false
+              });
+            if (error) throw error;
+            uploadedPaymentQrPath = paymentQrPath;
+          }
           const { error } = await client.rpc('create_event', {
             p_event_type: eventType,
             p_title: String(values.get('title') || '').trim(),
             p_game: String(values.get('game') || '') as Tournament['game'],
             p_mode: String(values.get('mode') || '').trim(),
             p_map: String(values.get('map') || '').trim(),
-            p_entry_fee: Number(values.get('entryFee')),
+            p_entry_fee: entryFee,
             p_prize_pool: Number(values.get('prizePool')),
             p_max_teams: Number(values.get('maxTeams')),
             p_players_per_team: Number(values.get('playersPerTeam')),
@@ -2972,18 +3060,35 @@ async function renderAdmin(
             p_rules: String(values.get('rules') || ''),
             p_event_poster_path: eventPosterPath,
             p_invited_slots_poster_path: invitedSlotsPosterPath,
-            p_rules_poster_path: rulesPosterPath
+            p_rules_poster_path: rulesPosterPath,
+            p_event_id: eventId,
+            p_payment_qr_path: paymentQrPath,
+            p_payment_instructions: isPaid
+              ? String(values.get('paymentInstructions') || '').trim()
+              : ''
           });
           if (error) throw error;
           published = true;
           createForm.reset();
           updatePosterRequirements();
+          updatePaidFields();
           if (!isCurrent()) return;
           await loadTournaments();
           if (!isCurrent()) return;
           await renderAdmin({ message: 'Event published successfully.', kind: 'ok' });
         } catch (err) {
           let message = appErrorMessage(err);
+          if (!published && uploadedPaymentQrPath) {
+            try {
+              const { error } = await client.storage
+                .from(PAYMENT_QR_BUCKET)
+                .remove([uploadedPaymentQrPath]);
+              if (error) throw error;
+            } catch (cleanupError) {
+              console.error('Could not remove unused payment QR image:', cleanupError);
+              message += ' Payment QR cleanup failed: ' + appErrorMessage(cleanupError);
+            }
+          }
           if (!published && uploadedPaths.length) {
             try {
               const { error } = await client.storage.from(EVENT_MEDIA_BUCKET).remove(uploadedPaths);

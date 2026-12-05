@@ -273,7 +273,7 @@ export interface Database {
           p_slot_number: number;
           p_team_name: string;
           p_game_id: string;
-          p_phone_number?: string;
+          p_phone_number: string;
           p_payment_proof_path?: string;
         };
         Returns: string;
@@ -294,6 +294,9 @@ export interface Database {
           p_event_poster_path: string;
           p_invited_slots_poster_path: string;
           p_rules_poster_path: string;
+          p_event_id?: string;
+          p_payment_qr_path?: string;
+          p_payment_instructions?: string;
         };
         Returns: string;
       };
