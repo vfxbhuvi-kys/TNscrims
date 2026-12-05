@@ -29,6 +29,10 @@ let supabase: SupabaseClient<Database> | null = null;
 let currentUser: User | null = null;
 let userData: UserProfile | null = null;
 let allTournaments: Tournament[] = [];
+let publicHostProfiles: HostDirectoryProfile[] = [];
+let hostDirectoryLoaded = false;
+let hostDirectoryError: string | null = null;
+let hostDirectoryRequestGeneration = 0;
 let filter: GameFilter = 'All';
 let eventFilter: 'all' | EventType = 'all';
 let activePage: PageName = 'home';
@@ -223,7 +227,6 @@ function renderAuth(): void {
     }
     if (adminNav) adminNav.classList.add('hidden');
     accountMenu?.classList.add('hidden');
-    renderPlayerHub();
     return;
   }
 
@@ -261,81 +264,6 @@ function renderAuth(): void {
   const ownerNav = $('#ownerNav');
   if (ownerNav) ownerNav.classList.toggle('hidden', userData?.role !== 'owner');
   profileOwner?.classList.toggle('hidden', userData?.role !== 'owner');
-  renderPlayerHub();
-}
-
-function renderPlayerHub(): void {
-  const hub = $('#playerHub');
-  if (!hub) return;
-
-  if (!configured || !currentUser) {
-    hub.classList.add('hidden');
-    hub.innerHTML = '';
-    return;
-  }
-
-  const displayName = getDisplayName();
-  const role = userData?.role || 'player';
-  const roleLabel = role.charAt(0).toUpperCase() + role.slice(1);
-  const openEvents = allTournaments.filter((event) => event.status === 'open').length;
-  const tournamentCount = allTournaments.filter(
-    (event) => event.eventType === 'tournament' && event.status === 'open'
-  ).length;
-  const canHost = ['host', 'admin', 'owner'].includes(role);
-  const canAdmin = ['admin', 'owner'].includes(role);
-
-  hub.classList.remove('hidden');
-  hub.innerHTML = `
-    <div class="player-hub-card">
-      <div class="player-hub-top">
-        <div class="player-hub-identity">
-          <div class="player-hub-avatar" aria-hidden="true">${esc(getProfileInitial(displayName))}</div>
-          <div>
-            <div class="player-hub-eyebrow">
-              <span class="live-indicator" aria-hidden="true"></span>
-              <span>PLAYER HUB</span>
-              <span class="player-hub-role">${esc(roleLabel)}</span>
-            </div>
-            <h3>Welcome back, ${esc(displayName)}</h3>
-          </div>
-        </div>
-        <div class="player-hub-actions">
-          <button type="button" class="secondary player-hub-btn" id="hubEditNameBtn">Edit name</button>
-          <button type="button" class="primary player-hub-btn" data-hub-page="mybookings">My bookings</button>
-          ${canHost ? '<button type="button" class="secondary player-hub-btn" data-hub-page="host">Host hub</button>' : ''}
-          ${canAdmin ? '<button type="button" class="secondary player-hub-btn" data-hub-page="admin">Admin panel</button>' : ''}
-        </div>
-      </div>
-      <div class="player-hub-shortcuts" aria-label="Quick event filters">
-        <span class="muted small">Quick jump:</span>
-        <button type="button" class="hub-shortcut-chip" data-hub-filter="All" data-hub-event="all">Open lobbies (${openEvents})</button>
-        <button type="button" class="hub-shortcut-chip" data-hub-filter="PUBG Mobile" data-hub-event="all">PUBG Mobile</button>
-        <button type="button" class="hub-shortcut-chip" data-hub-filter="Free Fire" data-hub-event="all">Free Fire</button>
-        <button type="button" class="hub-shortcut-chip" data-hub-filter="All" data-hub-event="tournament">Tournaments (${tournamentCount})</button>
-      </div>
-    </div>
-  `;
-
-  $('#hubEditNameBtn')?.addEventListener('click', openDisplayNameEditor);
-
-  hub.querySelectorAll<HTMLButtonElement>('[data-hub-page]').forEach((btn) => {
-    btn.onclick = () => navigate((btn.dataset.hubPage as PageName) || 'mybookings');
-  });
-
-  hub.querySelectorAll<HTMLButtonElement>('[data-hub-filter]').forEach((btn) => {
-    btn.onclick = () => {
-      const nextGame = (btn.dataset.hubFilter as GameFilter) || 'All';
-      const nextEvent = btn.dataset.hubEvent === 'tournament' ? 'tournament' : 'all';
-      filter = nextGame;
-      eventFilter = nextEvent;
-      $$('[data-filter]').forEach((x) => x.classList.toggle('active', x.dataset.filter === nextGame));
-      $$('[data-event-filter]').forEach((x) =>
-        x.classList.toggle('active', x.dataset.eventFilter === nextEvent)
-      );
-      renderTournaments();
-      $('#tournaments')?.scrollIntoView({ behavior: 'smooth' });
-    };
-  });
 }
 
 function openDisplayNameEditor(): void {
@@ -1196,16 +1124,71 @@ interface HostDirectoryEntry {
   hostId: string;
   hostName: string;
   hostLogoPath: string;
+  hostAbout: string;
   artworkUrl: string;
   eventCount: number;
-  primaryGame: Tournament['game'];
+  primaryGame?: Tournament['game'];
+}
+
+interface HostDirectoryProfile {
+  hostId: string;
+  hostName: string;
+  hostLogoPath: string;
+  hostAbout: string;
+}
+
+async function loadPublicHostDirectory(): Promise<void> {
+  const requestGeneration = ++hostDirectoryRequestGeneration;
+  const client = supabase;
+  if (!client) {
+    publicHostProfiles = [];
+    hostDirectoryError = 'Supabase is not configured.';
+    hostDirectoryLoaded = true;
+    renderHostDirectory();
+    return;
+  }
+
+  try {
+    const { data, error } = await client
+      .from('host_public_profiles')
+      .select('host_id,host_name,host_logo_path,host_about')
+      .order('host_name')
+      .limit(100);
+    if (error) throw error;
+    if (requestGeneration !== hostDirectoryRequestGeneration) return;
+    publicHostProfiles = data.map((profile) => ({
+      hostId: profile.host_id,
+      hostName: profile.host_name || 'Community host',
+      hostLogoPath: profile.host_logo_path,
+      hostAbout: profile.host_about
+    }));
+    hostDirectoryError = null;
+  } catch (err) {
+    if (requestGeneration !== hostDirectoryRequestGeneration) return;
+    publicHostProfiles = [];
+    hostDirectoryError = appErrorMessage(err);
+    console.error('Failed to load public host directory:', err);
+  }
+
+  if (requestGeneration !== hostDirectoryRequestGeneration) return;
+  hostDirectoryLoaded = true;
+  renderHostDirectory();
 }
 
 function renderHostDirectory(): void {
   const hostGrid = $('#hostGrid');
   if (!hostGrid) return;
 
-  const hosts = new Map<string, HostDirectoryEntry>();
+  const hosts = new Map<string, HostDirectoryEntry>(
+    publicHostProfiles.map((profile) => [
+      profile.hostId,
+      {
+        ...profile,
+        artworkUrl: publicMediaUrl(profile.hostLogoPath) || './images/scrims-logo.jpeg',
+        eventCount: 0
+      }
+    ])
+  );
   allTournaments.forEach((tournament) => {
     const existing = hosts.get(tournament.hostId);
     const posterUrl = publicMediaUrl(tournament.eventPosterPath);
@@ -1218,6 +1201,7 @@ function renderHostDirectory(): void {
         hostId: tournament.hostId,
         hostName: tournament.hostName,
         hostLogoPath: tournament.hostLogoPath,
+        hostAbout: tournament.hostAbout,
         artworkUrl: posterUrl || publicMediaUrl(tournament.hostLogoPath) || fallbackArt,
         eventCount: 1,
         primaryGame: tournament.game
@@ -1225,34 +1209,44 @@ function renderHostDirectory(): void {
       return;
     }
 
+    if (posterUrl && existing.eventCount === 0) existing.artworkUrl = posterUrl;
+    if (!existing.primaryGame) existing.primaryGame = tournament.game;
     existing.eventCount += 1;
     if (!existing.hostLogoPath && tournament.hostLogoPath) {
       existing.hostLogoPath = tournament.hostLogoPath;
     }
-    if (posterUrl && existing.artworkUrl.startsWith('./images/')) {
-      existing.artworkUrl = posterUrl;
-    }
+    if (!existing.hostAbout && tournament.hostAbout) existing.hostAbout = tournament.hostAbout;
   });
 
   const sortedHosts = Array.from(hosts.values()).sort((a, b) =>
     a.hostName.localeCompare(b.hostName)
   );
   if (!sortedHosts.length) {
-    hostGrid.innerHTML = '<div class="empty">Hosts with upcoming events will appear here.</div>';
+    hostGrid.innerHTML = !hostDirectoryLoaded
+      ? '<div class="empty">Loading community hosts…</div>'
+      : hostDirectoryError
+        ? '<div class="empty">Community hosts are temporarily unavailable.</div>'
+        : '<div class="empty">No community hosts yet.</div>';
     return;
   }
 
   hostGrid.innerHTML = sortedHosts
     .map((host) => {
       const displayName = host.hostName || 'Community host';
-      const gameClass = host.primaryGame === 'Free Fire' ? 'is-freefire' : 'is-pubg';
-      const eventLabel = `${host.eventCount} ${host.eventCount === 1 ? 'event' : 'events'}`;
+      const gameClass = host.primaryGame
+        ? host.primaryGame === 'Free Fire'
+          ? 'is-freefire'
+          : 'is-pubg'
+        : '';
+      const eventLabel = host.eventCount
+        ? `${host.eventCount} upcoming ${host.eventCount === 1 ? 'event' : 'events'}`
+        : 'No upcoming events';
       return `
         <button
           type="button"
           class="host-card ${gameClass}"
           data-host-id="${esc(host.hostId)}"
-          aria-label="View events from ${esc(displayName)}"
+          aria-label="View profile for ${esc(displayName)}"
         >
           <span class="host-card-art" aria-hidden="true">
             <img src="${esc(host.artworkUrl)}" alt="" loading="lazy" decoding="async">
@@ -1263,7 +1257,7 @@ function renderHostDirectory(): void {
             ${hostLogoMarkup(host.hostLogoPath, displayName)}
             <span class="host-card-name">${esc(displayName)}</span>
           </span>
-          <span class="host-card-cta">View events <span class="host-card-arrow" aria-hidden="true">→</span></span>
+          <span class="host-card-cta">View profile <span class="host-card-arrow" aria-hidden="true">→</span></span>
         </button>
       `;
     })
@@ -1284,7 +1278,11 @@ async function openHostDetails(hostId: string): Promise<void> {
     .filter((event) => event.hostId === hostId)
     .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
   const host = hostEvents[0];
-  if (!host) return;
+  const publicProfile = publicHostProfiles.find((profile) => profile.hostId === hostId);
+  if (!host && !publicProfile) return;
+  const hostName = publicProfile?.hostName || host?.hostName || 'Community host';
+  const hostLogoPath = publicProfile?.hostLogoPath || host?.hostLogoPath || '';
+  const hostAbout = publicProfile?.hostAbout || host?.hostAbout || '';
   const requestGeneration = ++hostDetailsRequestGeneration;
   const requestSessionGeneration = sessionGeneration;
   const viewerId = currentUser?.id || null;
@@ -1292,7 +1290,7 @@ async function openHostDetails(hostId: string): Promise<void> {
   const tournamentCount = hostEvents.filter((event) => event.eventType === 'tournament').length;
   const client = supabase;
 
-  showModal(host.hostName || 'Community host', '<div class="panel">Loading host profile…</div>', true);
+  showModal(hostName, '<div class="panel">Loading host profile…</div>', true);
   if (!client) {
     showModal('Host profile unavailable', note('Supabase is not configured.', 'error'), true);
     return;
@@ -1415,18 +1413,18 @@ async function openHostDetails(hostId: string): Promise<void> {
     }
 
     showModal(
-      host.hostName || 'Community host',
+      hostName,
       `
         <section class="host-profile-panel">
           <div class="host-detail-head">
-            ${hostLogoMarkup(host.hostLogoPath, host.hostName, 'host-logo host-profile-avatar')}
+            ${hostLogoMarkup(hostLogoPath, hostName, 'host-logo host-profile-avatar')}
             <div class="host-profile-identity">
               <span class="host-profile-badge">Community host</span>
-              <strong>${esc(host.hostName || 'Community host')}</strong>
+              <strong>${esc(hostName)}</strong>
               <div class="muted small">${hostEvents.length} upcoming ${hostEvents.length === 1 ? 'event' : 'events'}</div>
             </div>
           </div>
-          <p>${esc(host.hostAbout || 'This host has not added an organization description yet.')}</p>
+          <p>${esc(hostAbout || 'This host has not added an organization description yet.')}</p>
           <div class="host-profile-meta">
             <div class="host-profile-rating">
               <span class="eyebrow">Player rating</span>
@@ -2758,10 +2756,16 @@ async function renderAdmin(
     root.innerHTML = `
       ${notice ? note(notice.message, notice.kind) : ''}
       <h2>ADMIN DASHBOARD</h2>
-      <p class="muted">Create scrims and tournaments, upload tournament posters, manage payment and room details, and update booking payment status. Tournaments are hosted by the administrator who publishes them.</p>
-      <section class="panel">
-        <h3>Create an event</h3>
-        <form id="adminCreateTournament" class="formgrid">
+      <p class="muted">Create and manage events, payments, and match details.</p>
+      <div class="admin-overview" aria-label="Event overview">
+        <div class="admin-overview-card"><span>Total events</span><strong>${tournaments.length}</strong></div>
+        <div class="admin-overview-card"><span>Open events</span><strong>${tournaments.filter((tournament) => tournament.status === 'open').length}</strong></div>
+        <div class="admin-overview-card"><span>Total bookings</span><strong>${allAdminBookings.length}</strong></div>
+      </div>
+      <details class="panel admin-create-section">
+        <summary class="admin-disclosure-header"><span><strong>Create an event</strong><small>Publish a scrim or tournament</small></span></summary>
+        <div class="admin-disclosure-body">
+          <form id="adminCreateTournament" class="formgrid">
           <div class="field"><label>Event type</label><select name="eventType" id="adminEventType"><option value="scrim">Scrim</option><option value="tournament">Tournament</option></select></div>
           <div class="field"><label>Event name</label><input name="title" maxlength="70" required></div>
           <div class="field"><label>Game</label><select name="game"><option>PUBG Mobile</option><option>Free Fire</option></select></div>
@@ -2807,9 +2811,11 @@ async function renderAdmin(
             <p class="muted small">Only administrators can upload these images. PNG, JPG, or WebP; max 5 MB each.</p>
           </div>
           <div class="field full"><div id="adminCreateNotice"></div><button type="submit" class="primary">Publish event</button></div>
-        </form>
-      </section>
-      <h3>Manage events (${tournaments.length})</h3>
+          </form>
+        </div>
+      </details>
+      <div class="admin-list-heading"><h3>Manage events</h3><span>${tournaments.length}</span></div>
+      <div class="admin-event-list">
         ${
           !tournaments.length
             ? '<div class="panel muted">No events created yet.</div>'
@@ -2821,14 +2827,22 @@ async function renderAdmin(
                   const paymentQrUrl = paymentQrUrls.get(t.id);
                   const tournamentBookings = bookingsByTournament.get(t.id) || [];
                   return `
-                    <section class="panel">
-                      <div class="rowitem">
-                        <div><strong>${esc(t.title)}</strong><div class="muted small">${esc(t.game)} · ${esc(t.status)} · ${t.bookedTeams}/${t.maxTeams} teams</div></div>
-                        <div class="row-actions">
+                    <details class="panel admin-event-card">
+                      <summary class="admin-event-summary">
+                        <span><strong>${esc(t.title)}</strong><small>${esc(t.game)} · ${esc(t.status)} · ${t.bookedTeams}/${t.maxTeams} teams</small></span>
+                        <span class="admin-event-bookings">${tournamentBookings.length} booking${tournamentBookings.length === 1 ? '' : 's'}</span>
+                      </summary>
+                      <div class="admin-event-details">
+                        <div class="rowitem admin-event-controls">
+                          <span class="muted small">Event controls</span>
+                          <div class="row-actions">
                           ${isClosed ? `<button type="button" class="secondary" data-reopen-id="${esc(t.id)}">Reopen</button>` : `<button type="button" class="danger" data-close-id="${esc(t.id)}">Close</button>`}
+                          </div>
                         </div>
-                      </div>
-                      <form class="formgrid" data-operations-form="${esc(t.id)}">
+                        <details class="admin-subsection">
+                          <summary class="admin-subsection-summary">Payment and room details</summary>
+                          <div class="admin-subsection-body">
+                            <form class="formgrid" data-operations-form="${esc(t.id)}">
                         <div class="field full">
                           <label for="paymentQr-${esc(t.id)}">Payment QR image (PNG, JPG, or WebP; max 5 MB)</label>
                           ${photoUploadMarkup({
@@ -2851,8 +2865,12 @@ async function renderAdmin(
                         <div class="field"><label>Room ID</label><input name="roomId" value="${esc(room?.room_id || '')}" maxlength="100"></div>
                         <div class="field"><label>Room password</label><input name="roomPassword" value="${esc(room?.room_password || '')}" maxlength="100" autocomplete="off"></div>
                         <div class="field full"><div id="operationsNotice-${esc(t.id)}"></div><button type="submit" class="primary">Save payment / room details</button></div>
-                      </form>
-                      <h4>Bookings (${tournamentBookings.length})</h4>
+                            </form>
+                          </div>
+                        </details>
+                        <details class="admin-subsection">
+                          <summary class="admin-subsection-summary">Bookings (${tournamentBookings.length})</summary>
+                          <div class="admin-subsection-body">
                       ${
                         tournamentBookings.length
                           ? tournamentBookings.map((booking) => `
@@ -2871,11 +2889,15 @@ async function renderAdmin(
                             `).join('')
                           : '<p class="muted small">No bookings yet.</p>'
                       }
-                    </section>
+                          </div>
+                        </details>
+                      </div>
+                    </details>
                   `;
                 })
                 .join('')
         }
+      </div>
     `;
 
     wirePhotoUploaders(root);
@@ -3396,6 +3418,10 @@ function bindEvents(): void {
     setAccountMenuOpen(false);
     navigate('mybookings');
   });
+  $('#profileEditName')?.addEventListener('click', () => {
+    setAccountMenuOpen(false);
+    openDisplayNameEditor();
+  });
   $('#profileHost')?.addEventListener('click', () => {
     setAccountMenuOpen(false);
     navigate('host');
@@ -3605,6 +3631,7 @@ function bindEvents(): void {
 function initSupabase(): void {
   if (!configured) {
     renderAuth();
+    void loadPublicHostDirectory();
     void loadTournaments();
     return;
   }
@@ -3634,6 +3661,7 @@ function initSupabase(): void {
           if (user) await syncUserProfile(user, requestGeneration);
           if (sessionGeneration !== requestGeneration) return;
           renderAuth();
+          await loadPublicHostDirectory();
           await loadTournaments();
           if (sessionGeneration !== requestGeneration) return;
           const effectiveRole = userData?.role || 'player';

@@ -5744,6 +5744,189 @@ body {
 
 /* Interactive Player Hub & Dashboards */
 
+.admin-overview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0 20px;
+}
+
+.admin-overview-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+}
+
+.admin-overview-card span,
+.admin-disclosure-header small,
+.admin-event-summary small {
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.admin-overview-card strong {
+  color: var(--accent);
+  font-size: 22px;
+}
+
+.admin-create-section,
+.admin-event-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.admin-disclosure-header,
+.admin-event-summary,
+.admin-subsection-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.admin-disclosure-header::-webkit-details-marker,
+.admin-event-summary::-webkit-details-marker,
+.admin-subsection-summary::-webkit-details-marker {
+  display: none;
+}
+
+.admin-disclosure-header::after,
+.admin-event-summary::after,
+.admin-subsection-summary::after {
+  content: "+";
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.admin-create-section[open] > summary::after,
+.admin-event-card[open] > summary::after,
+.admin-subsection[open] > summary::after {
+  content: "−";
+}
+
+.admin-disclosure-header,
+.admin-event-summary {
+  min-height: 68px;
+  padding: 16px 18px;
+}
+
+.admin-disclosure-header > span,
+.admin-event-summary > span:first-child {
+  display: grid;
+  gap: 4px;
+}
+
+.admin-create-section[open] > .admin-disclosure-header,
+.admin-event-card[open] > .admin-event-summary,
+.admin-subsection[open] > .admin-subsection-summary {
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-disclosure-header:focus-visible,
+.admin-event-summary:focus-visible,
+.admin-subsection-summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.admin-disclosure-body,
+.admin-event-details,
+.admin-subsection-body {
+  padding: 16px 18px;
+}
+
+.admin-disclosure-body > :first-child,
+.admin-subsection-body > :first-child {
+  margin-top: 0;
+}
+
+.admin-list-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 24px 0 12px;
+}
+
+.admin-list-heading h3 {
+  margin: 0;
+}
+
+.admin-list-heading > span,
+.admin-event-bookings {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(112, 72, 232, 0.1);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.admin-event-list {
+  display: grid;
+  gap: 10px;
+}
+
+.admin-event-summary {
+  min-height: 72px;
+}
+
+.admin-subsection {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  overflow: hidden;
+}
+
+.admin-subsection-summary {
+  min-height: 52px;
+  padding: 12px 14px;
+  font-weight: 700;
+}
+
+.admin-event-details {
+  display: grid;
+  gap: 12px;
+}
+
+.admin-event-controls {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .admin-overview {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-overview-card {
+    padding: 12px 14px;
+  }
+
+  .admin-event-summary {
+    flex-wrap: wrap;
+  }
+
+  .admin-event-bookings {
+    margin-right: auto;
+  }
+
+  .admin-disclosure-body,
+  .admin-event-details,
+  .admin-subsection-body {
+    padding: 14px;
+  }
+}
+
 .player-hub {
   margin-top: 22px;
 }

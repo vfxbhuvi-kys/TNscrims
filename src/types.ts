@@ -113,6 +113,9 @@ type HostApplicationRow = {
 
 type HostPublicProfileRow = {
   host_id: string;
+  host_name: string;
+  host_logo_path: string;
+  host_about: string;
   youtube_url: string;
   instagram_url: string;
 };
@@ -218,8 +221,8 @@ export interface Database {
       };
       host_public_profiles: {
         Row: HostPublicProfileRow;
-        Insert: HostPublicProfileRow;
-        Update: { youtube_url?: string; instagram_url?: string };
+        Insert: Pick<HostPublicProfileRow, 'host_id'> & Partial<Omit<HostPublicProfileRow, 'host_id'>>;
+        Update: Partial<Omit<HostPublicProfileRow, 'host_id'>>;
         Relationships: [];
       };
       host_ratings: {
